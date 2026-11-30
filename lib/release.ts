@@ -58,6 +58,7 @@ export type ReleaseStep = {
   note?: StepNote | null // a person's step: the plan's why, how and done
   feedback?: Feedback | null // a merge's: what people said on its PR, and what came of it
   seenAt?: number | null // a person's step with a check: when the board last looked
+  updated?: boolean // a merge's: the PR was behind its base and got its changes (GitHub's Update branch): it merges once its checks pass on that
   ours?: string[] // a tag's: the ticket's own changes since prod's version (their commits, oldest first)
   others?: string[] // a tag's: the changes of other tickets it would take to prod too
   action?: string | null // a person's step a script does: its file in <ticket>/steps (written by the build)
@@ -617,12 +618,8 @@ async function merge(step: ReleaseStep, release: Release, ctx: Ctx, ops: Ops): P
   if (heard) return heard
   if (pr.state !== "MERGED" && pr.mergeable === "CONFLICTING") return resolveConflicts(step, release, ctx, ops, { url, repo: step.repo ?? "", head: pr.headRefName, base: pr.baseRefName })
   if (pr.state !== "MERGED" && pr.mergeable === "UNKNOWN") return { detail: "GitHub is working out whether it merges" }
-  // An agent pushed to the PR (its conflicts): its commit merges only once the PR's checks pass.
-  if (pr.state !== "MERGED" && ((step.attempts ?? 0) > 0 || step.feedback?.state === "addressed")) {
-    const rollup = rollupOf(pr.statusCheckRollup ?? [])
-    if (rollup === "fail") throw new Error("The checks failed on the commit that resolved the conflicts: look at it, then Retry")
-    if (rollup === "pending") return { detail: "Conflicts resolved: waiting for the PR's checks" }
-  }
+  const hold = pr.state === "MERGED" ? null : await holdOf(step, url, pr, ops)
+  if (hold) return hold
   if (pr.state !== "MERGED") {
     if (pr.isDraft) await must(ops, ["gh", "pr", "ready", url])
     await must(ops, ["gh", "pr", "merge", url, `--${ctx.config.mergeMethod}`], { timeoutMs: 60_000 })
@@ -633,6 +630,28 @@ async function merge(step: ReleaseStep, release: Release, ctx: Ctx, ops: Ops): P
   return { status: "running", phase: "deploy", sha: pr.mergeCommit?.oid ?? null, since: pr.mergedAt ? Date.parse(pr.mergedAt) : ops.now(), detail: "Merged: waiting for the deploy" }
 }
 
+// What holds an open PR's merge now. One behind its base (it waited while others merged) gets their
+// changes first, so what reaches the environment was checked together, never for the first time there.
+// One an agent pushed to (its conflicts) or that got its base merges only once its checks pass.
+async function holdOf(step: ReleaseStep, url: string, pr: { baseRefName?: string; headRefOid?: string; statusCheckRollup?: { conclusion?: string; state?: string; status?: string }[] }, ops: Ops): Promise<Patch | null> {
+  const behind = await behindOf(url, pr, ops)
+  if (behind > 0) {
+    await must(ops, ["gh", "api", "-X", "PUT", `repos/${slugOf(url)}/pulls/${prNumber(url)}/update-branch`])
+    return { updated: true, detail: `${behind} change${behind === 1 ? "" : "s"} of ${pr.baseRefName} brought in: waiting for the PR's checks` }
+  }
+  if (!((step.attempts ?? 0) > 0 || step.feedback?.state === "addressed" || step.updated)) return null
+  const rollup = rollupOf(pr.statusCheckRollup ?? [])
+  const what = step.updated ? `once ${pr.baseRefName} was brought in` : "on the commit that resolved the conflicts"
+  if (rollup === "fail") throw new Error(`The checks failed ${what}: look at the PR, then Retry`)
+  if (rollup === "pending") return { detail: step.updated ? `Up to date with ${pr.baseRefName}: waiting for the PR's checks` : "Conflicts resolved: waiting for the PR's checks" }
+  return null
+}
+// How many commits of its base a PR lacks (GitHub's compare of its base with its head).
+async function behindOf(url: string, pr: { baseRefName?: string; headRefOid?: string }, ops: Ops) {
+  if (!pr.baseRefName || !pr.headRefOid) return 0
+  const out = await ops.sh(["gh", "api", `repos/${slugOf(url)}/compare/${pr.baseRefName}...${pr.headRefOid}`, "--jq", ".behind_by"])
+  return out.ok ? Number(out.out.trim()) || 0 : 0
+}
 // Once only: conflicts again after an agent resolved them are yours (Retry hands them over again).
 const answerOf = (step: ReleaseStep, ctx: Ctx) => `${ctx.dir}/conflicts/${ctx.run ?? 0}-${step.id}-${step.attempts ?? 0}.json`
 // ---------- what people said on a PR ----------

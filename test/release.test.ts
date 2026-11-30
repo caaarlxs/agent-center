@@ -159,6 +159,32 @@ describe("advanceRelease", () => {
     expect(calls).toContain("gh pr merge https://github.com/acme/api-service/pull/7 --merge")
     expect(release.steps[0]).toMatchObject({ status: "running", phase: "deploy" })
   })
+  it("a PR behind the default branch is brought up to date first, and merges only once its checks pass on that", async () => {
+    const pr = (extra: object) => JSON.stringify({ state: "OPEN", isDraft: true, mergeable: "MERGEABLE", baseRefName: "master", headRefOid: "h1", mergeCommit: null, ...extra })
+    const answers: Record<string, string> = { "pr view": pr({ statusCheckRollup: [{ conclusion: "SUCCESS" }] }), "compare/master...h1": "12" }
+    const calls: string[] = []
+    const { ops: base } = fake({})
+    const ops: Ops = { ...base, sh: async cmd => { const line = cmd.join(" "); calls.push(line); const k = Object.keys(answers).find(k => line.includes(k)); return { ok: true, out: k ? answers[k]! : "", err: "" } } }
+    let release: Release = { env: "staging", steps: releaseSteps(state({ units: [units[0]], scripts: [] }), "staging", config) }
+    ;({ release } = await advanceRelease(release, ctx, ops))
+    expect(calls).toContain("gh api -X PUT repos/acme/api-service/pulls/7/update-branch")
+    expect(calls.some(c => c.startsWith("gh pr merge"))).toBe(false)
+    expect(release.steps[0]).toMatchObject({ status: "pending", updated: true, detail: "12 changes of master brought in: waiting for the PR's checks" })
+    Object.assign(answers, { "pr view": pr({ headRefOid: "h2", statusCheckRollup: [{ status: "IN_PROGRESS" }] }), "compare/master...h2": "0" })
+    ;({ release } = await advanceRelease(release, ctx, ops))
+    expect(calls.some(c => c.startsWith("gh pr merge"))).toBe(false)
+    answers["pr view"] = pr({ headRefOid: "h2", statusCheckRollup: [{ conclusion: "SUCCESS" }] })
+    ;({ release } = await advanceRelease(release, ctx, ops))
+    expect(calls).toContain("gh pr merge https://github.com/acme/api-service/pull/7 --merge")
+  })
+  it("a PR brought up to date whose checks fail stops there, for you to look", async () => {
+    const pr = JSON.stringify({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", baseRefName: "master", headRefOid: "h2", mergeCommit: null, statusCheckRollup: [{ conclusion: "FAILURE" }] })
+    const { calls, ops } = fake({ "pr view": pr, "compare/master...h2": "0" })
+    const steps = releaseSteps(state({ units: [units[0]], scripts: [] }), "staging", config).map(s => ({ ...s, updated: true }))
+    const { release } = await advanceRelease({ env: "staging", steps }, ctx, ops)
+    expect(release.steps[0]).toMatchObject({ status: "failed", error: "The checks failed once master was brought in: look at the PR, then Retry" })
+    expect(calls.some(c => c.startsWith("gh pr merge"))).toBe(false)
+  })
   it("stops at a step that waits for you, and goes on once you approve it", async () => {
     const { ops } = fake({})
     const order = [{ kind: "manual", id: null, text: "Tell QA", envs: [] }]
