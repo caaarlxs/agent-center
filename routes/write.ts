@@ -7,6 +7,7 @@ import { clearJob, continueJob, isLoose, publishReview, startJob, stopJob } from
 import { chooseIcon, isIcon } from "../lib/app-icon"
 import { choosePet, gainXp, openPack } from "../lib/pets"
 import { act, isUdid } from "../lib/simulator"
+import { favorites as sshFavorites, removeFavorite, saveFavorite } from "../lib/ssh"
 import { stat } from "node:fs/promises"
 import { applyAction, isTaskId, setNotes, setSuggestion, setTiers, setZones } from "../lib/board"
 import { requestSettings } from "../lib/bridge"
@@ -275,6 +276,17 @@ export async function handleWrite(path: string, body: Record<string, unknown>): 
       return failed ? json({ error: failed }, 400) : json({ ok: true })
     }
     // Pets: a pack opened, the pet that walks the board (null: none).
+    // SSH Center's favorites (lib/ssh.ts).
+    case "/api/ssh/save": {
+      try {
+        return json({ favorite: await saveFavorite(body), favorites: await sshFavorites() })
+      } catch (err) {
+        return json({ error: errorMessage(err) }, 400)
+      }
+    }
+    case "/api/ssh/remove":
+      await removeFavorite(body.id)
+      return json({ favorites: await sshFavorites() })
     case "/api/pets/open": {
       const opened = await openPack()
       return typeof opened === "string" ? json({ error: opened }, 400) : json(opened)

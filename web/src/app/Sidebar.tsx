@@ -5,7 +5,7 @@
 // it is a drawer over the page.
 import { appIcon } from "@/lib/app-icon"
 import { jiraSetup, loadJira } from "@/features/jira/jira"
-import { BellOff, BookText, CircleHelp, Ticket, Columns3, Inbox, List, PanelLeft, Paperclip, Volume2, VolumeX, Workflow } from "lucide-react"
+import { BellOff, BookText, TerminalSquare, CircleHelp, Ticket, Columns3, Inbox, List, PanelLeft, Paperclip, Volume2, VolumeX, Workflow } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { yours } from "@/features/board/state"
 import { toast } from "@/lib/notify"
@@ -61,6 +61,7 @@ const VIEWS: { key: View; label: string; title: string; icon: ReactNode }[] = [
   { key: "tiers", label: "Tiers", title: "Tiers: sessions by importance (4)", icon: <List className="size-4 shrink-0" /> },
   { key: "tickets", label: "Tickets", title: "Your Jira tickets (5)", icon: <Ticket className="size-4 shrink-0" /> },
   { key: "pipeline", label: "Pipeline", title: "Tickets agents work on, by stage (6)", icon: <Workflow className="size-4 shrink-0" /> },
+  { key: "ssh", label: "SSH Center", title: "SSH Center: your machines, a terminal on each (7)", icon: <TerminalSquare className="size-4 shrink-0" /> },
 ]
 
 // A row under the limits (.side-uploads): icon, words, a number on the right.

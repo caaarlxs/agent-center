@@ -9,6 +9,7 @@ import { reportOf } from "../lib/release"
 import { namedBy, repoPage, sessionCommits, sessionRepos } from "../lib/session-commits"
 import { ICONS, chosenIcon } from "../lib/app-icon"
 import { petsCatalog, petsState } from "../lib/pets"
+import { favorites as sshFavorites } from "../lib/ssh"
 import { sessionTurnCosts, spanOf, spendSince } from "../lib/spend"
 import { sheetOf } from "../lib/community-pets"
 import { isUdid, screenOf, simulators, stream as simulatorStream } from "../lib/simulator"
@@ -372,6 +373,7 @@ export async function handleRead(url: URL): Promise<Response | null> {
   const sim = path.match(/^\/api\/simulators\/([0-9A-F-]+)\/(screen|stream)$/)
   if (sim && isUdid(sim[1])) return sim[2] === "stream" ? simulatorStream(sim[1]) : json({ screen: await screenOf(sim[1]) })
   // Pets (lib/pets.ts): the packs to open, the pets you have, the one out.
+  if (path === "/api/ssh") return json({ favorites: await sshFavorites() })
   if (path === "/api/pets") return json(await petsState())
   // Every pet a pack can hold (codex-pets.net's, rated), and the sheet of one brought home.
   if (path === "/api/pets/catalog") return json({ pets: await petsCatalog() })

@@ -33,6 +33,7 @@ import { startWaking } from "./lib/wake"
 import { startPipelinePoll } from "./lib/pipeline"
 import { startJobsWatch } from "./lib/jobs"
 import { handleRead } from "./routes/read"
+import { socketData, sshSocket } from "./lib/ssh"
 import { handleSession } from "./routes/session"
 import { handleUpload, handleWrite } from "./routes/write"
 
@@ -54,10 +55,19 @@ function isAllowed(req: Request, path: string) {
   return req.method === "GET" || req.headers.get("x-agent-center") === "1"
 }
 
-async function route(req: Request): Promise<Response> {
+async function route(req: Request, server: Bun.Server): Promise<Response | undefined> {
   const url = new URL(req.url)
   const path = url.pathname
   if (!isAllowed(req, path)) return forbidden()
+
+  // SSH Center's terminal (lib/ssh.ts): a WebSocket to an ssh of a favorite.
+  // A browser always sends Origin on one, so another site cannot open it.
+  if (path === "/api/ssh/socket") {
+    if (!req.headers.get("origin")) return forbidden()
+    const data = await socketData(url)
+    if (!data) return json({ error: "not a favorite" }, 404)
+    return server.upgrade(req, { data }) ? undefined : json({ error: "a WebSocket only" }, 400)
+  }
 
   if (path.startsWith("/api/")) {
     if (req.method === "GET") return (await handleRead(url)) ?? json({ error: "not found" }, 404)
@@ -125,6 +135,7 @@ Bun.serve({
   idleTimeout: 0, // the SSE stream stays open
   maxRequestBodySize: MAX_UPLOAD_BYTES + 1024 * 1024, // a file sent from the board
   fetch: route,
+  websocket: sshSocket as never,
   error(err) {
     console.error(err)
     return json({ error: "internal error" }, 500)
