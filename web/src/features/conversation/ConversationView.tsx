@@ -35,18 +35,17 @@ import { type Step, type WorkState, nextSteps } from "./next-steps"
 import { ForkDialog } from "./ForkDialog"
 import { SelectionMenu } from "./SelectionMenu"
 import type { EditsItem, Shown, SuggestionItem } from "./items"
-import { Markdown, RunOutput, SessionOf } from "./Markdown"
+import { Markdown, SessionOf } from "./Markdown"
 import { type Live, orbOf, turnLine, useLiveAnswer } from "./session-events"
 import { useTypewriter } from "./typewriter"
 import { WidgetView } from "./Widget"
-import { actionUrl, answerEnds, answerRuns, viewUrl } from "./response-actions"
 import { type Fold, foldedSteps } from "./steps"
 import { foldSteps } from "./fold-steps"
 import { TurnCosts, useTurnCost, useTurnCosts } from "@/features/spend/turn-costs"
 import { money } from "@/features/spend/spend"
 import { type Pending, deliveredOf, dropPending, leftOutbox, stampOf, takenBack, usePending, waitingOf } from "./pending"
 import { composerHint, composerQuote, reply, takeBack } from "./send"
-import { dialogAnswer, linesText, nameOf, partsOf, quoteOf, riskOf } from "./text"
+import { dialogAnswer, linesText, nameOf, partsOf, quoteOf } from "./text"
 import { type Suggestions, useConversation } from "./useConversation"
 import { Anim } from "@/components/icons/animated"
 import { useIsDots } from "@/lib/board-style"
@@ -588,69 +587,6 @@ function TurnLine({ live }: { live: Live | null }) {
   )
 }
 
-// The buttons set in settings.json ("responseActions"), under a finished answer.
-function AnswerActions({ sessionId, answerKey, actions }: { sessionId: string; answerKey: string; actions: { label: string; url: string }[] }) {
-  return (
-    <div className="-mt-2 flex flex-wrap gap-1.5">
-      {actions.map(a => (
-        <Button key={a.label} variant="ghost" size="sm" className="h-7 gap-1 px-2 text-[12px] text-text-muted hover:text-text" asChild>
-          <a href={actionUrl(a.url, sessionId, answerKey)} target="_blank" rel="noreferrer">{a.label} <Anim.ArrowUpRight size={12} /></a>
-        </Button>
-      ))}
-    </div>
-  )
-}
-
-type Views = { url: string; levels: { id: string; label: string }[]; minChars: number }
-
-// The switch over a long answer: its text as written, or a level drawn by the tool set in settings.json.
-function ViewSwitch({ views, value, onChange }: { views: Views; value: string; onChange: (level: string) => void }) {
-  const options = [{ id: "original", label: "Original" }, ...views.levels]
-  return (
-    <div className="-mb-1 inline-flex self-start rounded-[9px] bg-surface p-0.5 text-[12px]" role="tablist" aria-label="How to read this answer">
-      {options.map(o => (
-        <button key={o.id} role="tab" aria-selected={value === o.id} onClick={() => onChange(o.id)}
-          className={cn("rounded-[7px] px-2.5 py-1 text-text-muted transition-colors hover:text-text", value === o.id && "bg-bg font-semibold text-text shadow-[0_1px_2px_rgba(0,0,0,0.12)]")}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-// A level of an answer, drawn by the tool in a sandboxed frame. It tells its
-// height; a reply pressed in it goes to the session as the person's message;
-// a command it asks to run runs in the session's folder, as a code block's Run
-// does (on, in Setup; one that touches something real asks first), its output below.
-function AnswerFrame({ src, sessionId }: { src: string; sessionId: string }) {
-  const frame = useRef<HTMLIFrameElement>(null)
-  const [height, setHeight] = useState(120)
-  const [runs, setRuns] = useState<{ id: number; command: string }[]>([])
-  const canRun = useLive(l => !!l.snapshot?.canRunCommands)
-  useEffect(() => {
-    const run = (command: string) => {
-      if (!canRun) return void toast("Running commands from the board is off: turn it on in Setup")
-      const risk = riskOf(command)
-      if (risk && !confirm(`This command touches “${risk}”. Run it?\n\n${command}`)) return
-      setRuns(rs => [...rs, { id: Date.now(), command }])
-    }
-    const onMessage = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || !e.data?.unfold) return
-      if (typeof e.data.height === "number") setHeight(Math.max(40, e.data.height))
-      if (typeof e.data.reply === "string" && e.data.reply.trim()) reply(sessionId, e.data.reply).catch((err: Error) => toast(err.message || "Could not send it"))
-      if (typeof e.data.run === "string" && e.data.run.trim()) run(e.data.run.trim())
-    }
-    addEventListener("message", onMessage)
-    return () => removeEventListener("message", onMessage)
-  }, [sessionId, canRun])
-  return (
-    <>
-      <iframe ref={frame} src={src} sandbox="allow-scripts" title="Answer view" className="block w-full shrink-0 border-0 bg-transparent" style={{ height }} />
-      {runs.map(r => <RunOutput key={r.id} sessionId={sessionId} command={r.command} onEnd={() => {}} />)}
-    </>
-  )
-}
-
 const ANSWER_RECEIPT_MS = 12_000 // an answer the session has not taken by then did not reach it
 
 type Asked = { canAnswer: (text: string) => boolean; picks: Record<string, string>; onPick: (text: string, value: string) => void }
@@ -808,18 +744,6 @@ export function ConversationView({ sessionId, card: session, bridge }: { session
   const stick = useRef(true)
   const [hasNew, setHasNew] = useState(false)
   const lastKey = shown.at(-1)?.key
-  const answerActions = useLive(l => l.snapshot?.responseActions) ?? []
-  const ends = useMemo(() => answerEnds(shown, session?.column === "working"), [shown, session?.column])
-  // Long answers get a switch to read them at another level (settings.json "responseViews").
-  const views = useLive(l => l.snapshot?.responseViews) ?? null
-  const runOf = useMemo(() => {
-    const first = new Map<string, string>()
-    if (!views) return first
-    for (const [key, run] of answerRuns(shown as { key: string; kind: string; text?: string }[], session?.column === "working"))
-      if (run.chars >= views.minChars) for (const k of run.keys) first.set(k, key)
-    return first
-  }, [shown, session?.column, views])
-  const [picked, setPicked] = useState<Record<string, string>>({})
   // Finished turns fold their steps, the answer left in view (Settings: Fold steps).
   const isFolding = foldSteps.use() === "on"
   const folds = useMemo(() => (isFolding ? foldedSteps(shown, session?.column === "working") : null), [isFolding, shown, session?.column])
@@ -874,14 +798,7 @@ export function ConversationView({ sessionId, card: session, bridge }: { session
             {breaks.has(item.key) && <DaySeparator label={breaks.get(item.key)!} />}
             {folds?.heads.has(item.key) && <Steps fold={folds.heads.get(item.key)!} isOpen={!!unfolded[item.key]} onToggle={() => setUnfolded(u => ({ ...u, [item.key]: !u[item.key] }))} />}
             {headOf.has(item.key) && !unfolded[headOf.get(item.key)!] ? null : <>
-            {views && runOf.get(item.key) === item.key && <ViewSwitch views={views} value={picked[item.key] ?? "original"} onChange={level => setPicked(p => ({ ...p, [item.key]: level }))} />}
-            {(() => {
-              const first = runOf.get(item.key)
-              const level = first ? picked[first] ?? "original" : "original"
-              if (level === "original" || !views || !first) return <ShownItem item={item} sessionId={sessionId} asked={asked} suggested={suggested} onFork={setForking} />
-              return first === item.key ? <AnswerFrame src={viewUrl(views.url, sessionId, item.key, level, document.documentElement.dataset.theme === "dark" ? "dark" : "light")} sessionId={sessionId} /> : null
-            })()}
-            {answerActions.length > 0 && ends.has(item.key) && <AnswerActions sessionId={sessionId} answerKey={item.key} actions={answerActions} />}
+            <ShownItem item={item} sessionId={sessionId} asked={asked} suggested={suggested} onFork={setForking} />
             </>}
           </Fragment>
         ))}

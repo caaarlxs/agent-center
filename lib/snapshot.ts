@@ -4,7 +4,7 @@
 
 import { jiraSetup, keysIn, mentionsIn, sessionKeys, sessionTickets } from "./jira"
 import { stat } from "node:fs/promises"
-import { HOME, settings } from "./config"
+import { HOME } from "./config"
 import { backgroundOf } from "./background"
 import { board, itemOf, keepAcrossAccounts, tiersNow, type BoardItem } from "./board"
 import { doingOf, status as bridgeStatus, type Permission } from "./bridge"
@@ -12,9 +12,7 @@ import { retryingOf } from "./retrying"
 import { sessionSaying } from "./saying"
 import { accountLimits } from "./limits"
 import { canRunCommands } from "./commands"
-import { responseActions } from "./response-actions"
 import { installedModels } from "./models"
-import { responseViews } from "./response-views"
 import { freshness } from "./freshness"
 import { memoryNow, memoryOf } from "./memory"
 import { readDesktop, type DesktopIndex } from "./desktop"
@@ -321,8 +319,6 @@ export async function snapshot() {
     limits: accountLimits(built.map(c => c.bridge.limits)),
     uploadsBytes: await folderSize(),
     canRunCommands: canRunCommands(),
-    responseActions: responseActions(settings.responseActions),
-    responseViews: responseViews(settings.responseViews),
     models: await installedModels(), // the newest of each family Claude desktop ships
     memory: { total: visible.reduce((sum, c) => sum + (c.memory?.total ?? 0), 0), pressure: memory.pressure },
     features: { organizer, pipeline: isPipelineOn() },

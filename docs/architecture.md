@@ -146,7 +146,7 @@ it sleeps until a message wakes it in tmux.
 |---|---|
 | Sessions and the board | `snapshot`, `live`, `live-patch`, `sessions`, `desktop`, `board`, `repo`, `memory`, `processes`, `background`, `saying`, `retrying` |
 | Talking to sessions | `bridge`, `wake`, `deliver`, `launch`, `client`, `terminal`, `fork`, `handoff`, `diagnose` |
-| Conversations | `transcript`, `session-events`, `search`, `plan`, `plan-op`, `trace`, `tests`, `widgets`, `response-actions`, `response-views` |
+| Conversations | `transcript`, `session-events`, `search`, `plan`, `plan-op`, `trace`, `tests`, `widgets` |
 | Code and files | `changes`, `session-changes`, `session-commits`, `code`, `session-files`, `uploads`, `office`, `monaco`, `editor-theme`, `commands`, `runner`, `servers` |
 | GitHub | `github`, `prs` |
 | Costs | `usage`, `spend`, `limits` |
