@@ -24,6 +24,7 @@ import { Checklist } from "./Checklist"
 import { JiraSettings } from "@/features/jira/JiraSettings"
 import { progressOf } from "./progress"
 import { type BoardStyle, boardStyle, chooseStyle } from "@/lib/board-style"
+import { ACCENTS, BASES, CLASSIC, FONTS, RADII, THEMES, type Palette as Colours, choosePalette, palette, swatch, themeOf } from "@/lib/palette"
 import { type AppIcon, ICONS, appIcon, chooseAppIcon, iconSrc, loadAppIcon } from "@/lib/app-icon"
 
 type Need = "Required" | "Recommended" | "Optional" | "Preference"
@@ -369,6 +370,83 @@ const SECTION: Record<Section, { label: string; Icon: typeof Bell }> = {
 }
 const GROUPS: [string, Section[]][] = [["This Mac", ["setup"]], ["Preferences", ["alerts", "look"]], ["Connections", ["jira"]], ["Support", ["help"]]]
 
+// The board's colours (lib/palette.ts): a theme to start from, then its
+// accent, base, corners and font, each changed apart.
+const seg = (isOn: boolean) => cn("h-6 rounded-md px-2.5 text-[12.5px] font-[550] transition-colors", isOn ? "bg-text text-bg" : "text-text-muted hover:text-text")
+function ColourChoice() {
+  const p = palette.use()
+  const isDark = useIsDark()
+  const mode = isDark ? "dark" : "light"
+  const theme = themeOf(p)
+  const set = (patch: Partial<Colours>) => choosePalette({ ...p, ...patch })
+  const isClassic = JSON.stringify(p) === JSON.stringify(CLASSIC)
+  return (
+    <Row title="Colours" need="Preference" isDone state={<Done label={theme?.label ?? "Your own"} />}
+      actions={!isClassic && <Button variant="outline" onClick={() => choosePalette(CLASSIC)}>Back to Classic</Button>}>
+      <p className={text}>Start from a theme, then change any piece of it. Each one has its light and dark.</p>
+      <div className="mt-2.5 text-[12px] font-semibold text-text-muted">Themes</div>
+      <div role="radiogroup" aria-label="Themes" className="mt-1.5 grid grid-cols-4 gap-2 max-[640px]:grid-cols-3">
+        {THEMES.map(t => {
+          const c = swatch(t.palette, mode)
+          const r = RADII.find(x => x.key === t.palette.radius)?.px ?? 10
+          return (
+            <button key={t.key} type="button" role="radio" aria-checked={theme?.key === t.key} onClick={() => choosePalette(t.palette)}
+              className={cn("flex flex-col gap-1.5 rounded-[10px] border p-1.5 text-left transition-colors", theme?.key === t.key ? "border-brand ring-2 ring-brand-soft" : "border-line hover:border-line-strong")}>
+              <span aria-hidden className="flex h-12 overflow-hidden border border-line" style={{ background: c.bg, borderRadius: Math.max(3, r * 0.7) }}>
+                <span className="w-3.5" style={{ background: c.side }} />
+                <span className="flex flex-1 flex-col justify-center gap-1 px-1.5">
+                  <span className="h-2 w-4/5" style={{ background: c.surface, borderRadius: r / 3 }} />
+                  <span className="h-2 w-3/5" style={{ background: c.surface, borderRadius: r / 3 }} />
+                </span>
+                <span className="m-1.5 mt-auto h-3 w-5" style={{ background: c.accent, borderRadius: r / 2.5 }} />
+              </span>
+              <span className="px-0.5 text-[12px] font-semibold" style={{ fontFamily: FONTS.find(f => f.key === t.palette.font)?.stack ?? undefined }}>{t.label}</span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="mt-3.5 text-[12px] font-semibold text-text-muted">Accent</div>
+      <div role="radiogroup" aria-label="Accent" className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        {ACCENTS.map(a => (
+          <button key={a.key} type="button" role="radio" aria-checked={p.accent === a.key} title={a.label} onClick={() => set({ accent: a.key })}
+            className={cn("size-6 rounded-full border border-black/10 transition-transform hover:scale-110", p.accent === a.key && "ring-2 ring-text ring-offset-2 ring-offset-surface")}
+            style={{ background: a.color[mode] }} />
+        ))}
+        <label title="A colour of your own" className={cn("relative size-6 cursor-pointer overflow-hidden rounded-full border border-dashed border-line-strong bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]", p.accent === "custom" && "ring-2 ring-text ring-offset-2 ring-offset-surface")}>
+          <input type="color" className="absolute inset-0 cursor-pointer opacity-0" value={p.custom ?? "#3b82f6"} onChange={e => set({ accent: "custom", custom: e.target.value })} />
+        </label>
+      </div>
+      <div className="mt-3.5 text-[12px] font-semibold text-text-muted">Background</div>
+      <div role="radiogroup" aria-label="Background" className="mt-1.5 flex flex-wrap gap-1.5">
+        {BASES.map(b => {
+          const c = swatch({ ...p, base: b.key }, mode)
+          return (
+            <button key={b.key} type="button" role="radio" aria-checked={p.base === b.key} onClick={() => set({ base: b.key })}
+              className={cn("flex h-7 items-center gap-1.5 rounded-md border pr-2.5 pl-1 text-[12.5px] transition-colors", p.base === b.key ? "border-brand text-text" : "border-line text-text-muted hover:border-line-strong hover:text-text")}>
+              <span aria-hidden className="flex h-5 w-7 overflow-hidden rounded border border-line"><i className="w-2" style={{ background: c.side }} /><i className="flex-1" style={{ background: c.bg }} /><i className="w-2.5" style={{ background: c.surface }} /></span>
+              {b.label}
+            </button>
+          )
+        })}
+      </div>
+      <div className="mt-3.5 flex flex-wrap gap-x-6 gap-y-2.5">
+        <div>
+          <div className="text-[12px] font-semibold text-text-muted">Corners</div>
+          <div role="radiogroup" aria-label="Corners" className="mt-1.5 inline-flex rounded-lg border border-line-strong bg-surface p-0.5">
+            {RADII.map(r => <button key={r.key} type="button" role="radio" aria-checked={p.radius === r.key} onClick={() => set({ radius: r.key })} className={seg(p.radius === r.key)}>{r.label}</button>)}
+          </div>
+        </div>
+        <div>
+          <div className="text-[12px] font-semibold text-text-muted">Font</div>
+          <div role="radiogroup" aria-label="Font" className="mt-1.5 inline-flex rounded-lg border border-line-strong bg-surface p-0.5">
+            {FONTS.map(f => <button key={f.key} type="button" role="radio" aria-checked={p.font === f.key} onClick={() => set({ font: f.key })} className={seg(p.font === f.key)} style={{ fontFamily: f.stack ?? undefined }}>{f.label}</button>)}
+          </div>
+        </div>
+      </div>
+    </Row>
+  )
+}
+
 // The board's style: Classic, or Dots (orbs, the drifting field, bots, dot meters and numbers, dotted zones and notes).
 const STYLES: { value: BoardStyle; label: string; text: string }[] = [
   { value: "classic", label: "Classic", text: "Coloured icons, solid chips and bars." },
@@ -490,6 +568,7 @@ export function SetupDialog({ onClose }: { onClose: () => void }) {
               {section === "look" && (
                 <>
                   <Appearance />
+                  <ColourChoice />
                   <FoldSteps />
                   <StyleChoice />
                   <IconChoice />
