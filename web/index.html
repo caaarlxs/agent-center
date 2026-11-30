@@ -13,6 +13,14 @@
         document.documentElement.dataset.theme = t
         document.documentElement.style.colorScheme = t
         if (t === "dark") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#141416")
+        // The colours chosen in Settings › Look (lib/palette.ts keeps them after).
+        var css = JSON.parse(localStorage.getItem("ac.paletteCss") || '""')
+        if (css) {
+          var st = document.createElement("style")
+          st.id = "ac-palette"
+          st.textContent = css
+          document.head.appendChild(st)
+        }
       } catch (e) {}
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
