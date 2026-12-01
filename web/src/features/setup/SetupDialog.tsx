@@ -23,6 +23,8 @@ import { SwapText } from "@/components/watermelon/SwapText"
 import { Checklist } from "./Checklist"
 import { JiraSettings } from "@/features/jira/JiraSettings"
 import { GoogleSettings } from "@/features/google/GoogleSettings"
+import { google } from "@/features/google/google"
+import { meetingReminders } from "@/features/google/reminders"
 import { progressOf } from "./progress"
 import { type BoardStyle, boardStyle, chooseStyle } from "@/lib/board-style"
 import { ACCENTS, BASES, CLASSIC, FONTS, RADII, THEMES, type Palette as Colours, choosePalette, palette, swatch, themeOf } from "@/lib/palette"
@@ -326,6 +328,8 @@ function Alerts() {
   const notifyState = notify.use()
   const isShaking = shake.use() === "on"
   const isToasting = sessionToasts.use() === "on"
+  const isReminding = meetingReminders.use() === "on"
+  const isGoogle = !!google.use()?.connected
   return (
     <>
       <Row title="Notifications" need="Optional" isDone={notifyState === "on"} state={notifyState === "on" ? <Done /> : <Todo />}
@@ -344,6 +348,12 @@ function Alerts() {
         actions={<Button variant={isToasting ? "outline" : "default"} onClick={() => sessionToasts.set(isToasting ? "off" : "on")}>{isToasting ? "Turn off" : "Turn on"}</Button>}>
         <p className={text}>A note at the bottom left, with Open, when a session finishes its turn or asks you something. It skips a session that only finished while you write. Turned off, its card still flashes and L opens it.</p>
       </Row>
+      {isGoogle && (
+        <Row title="Meeting reminders" need="Preference" isDone={isReminding} state={isReminding ? <Done label="On" /> : <Todo label="Off" />}
+          actions={<Button variant={isReminding ? "outline" : "default"} onClick={() => meetingReminders.set(isReminding ? "off" : "on")}>{isReminding ? "Turn off" : "Turn on"}</Button>}>
+          <p className={text}>10 minutes and 1 minute before a meeting in your Google Calendar: a note here with Join, or a notification when you are in another window. Not for all-day events or the ones you declined.</p>
+        </Row>
+      )}
       <ReadAloud />
     </>
   )

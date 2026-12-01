@@ -3,6 +3,7 @@
 import { get } from "@/lib/api"
 import { createStore } from "@/lib/store"
 import { forgetAll, warmUp } from "./cache"
+import { watchMeetings } from "./reminders"
 
 export type GoogleState = { configured: boolean; connected: boolean; email: string | null; clientId: string | null; redirect: string }
 export const google = createStore<GoogleState | null>(null)
@@ -12,7 +13,7 @@ export const mailUnread = createStore(0)
 export const loadUnread = () => get<{ unread: number }>("/api/mail/unread").then(r => mailUnread.set(r.unread), () => {})
 
 let polling = false
-/** Once: the state now, and the unread count every two minutes while connected. */
+/** Once: the state now, the unread count every two minutes while connected, and the meeting reminders. */
 export function watchGoogle() {
   if (polling) return
   polling = true
@@ -26,6 +27,7 @@ export function watchGoogle() {
     } else if (g) forgetAll()
   }
   void tick()
+  watchMeetings(() => !!google.get()?.connected) // 10 minutes and 1 minute before each meeting
   setInterval(() => document.visibilityState === "visible" && google.get()?.connected && void loadUnread(), 120_000)
   setInterval(() => document.visibilityState === "visible" && google.get()?.connected && void warmUp(), 300_000)
 }
