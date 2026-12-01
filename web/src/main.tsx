@@ -2,6 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import "@fontsource-variable/doto" // the Dots style's numbers and zone names (index.css); loads only where used
 import "./index.css"
+import "./lib/palette" // the colours chosen in Settings, over index.css
 import "./lib/board-style" // marks the page with its style before the first paint
 import { App } from "./app/App"
 import { Guard } from "./components/common/Guard"
