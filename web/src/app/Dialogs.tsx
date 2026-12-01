@@ -48,7 +48,7 @@ export function Dialogs() {
   }), [])
   if (!open) return null
   if (open.kind === "new") return <NewSessionDialog draft={open.draft} onClose={closeDialog} />
-  if (open.kind === "setup") return <SetupDialog onClose={() => (setupSeen.set(true), closeDialog())} />
+  if (open.kind === "setup") return <SetupDialog section={open.section} onClose={() => (setupSeen.set(true), closeDialog())} />
   if (open.kind === "digest") return <DigestDialog onClose={closeDialog} />
   if (open.kind === "context") return <ContextDialog onClose={closeDialog} />
   if (open.kind === "pets") return <PetsDialog onClose={closeDialog} />

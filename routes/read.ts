@@ -10,6 +10,7 @@ import { namedBy, repoPage, sessionCommits, sessionRepos } from "../lib/session-
 import { ICONS, chosenIcon } from "../lib/app-icon"
 import { petsCatalog, petsState } from "../lib/pets"
 import { favorites as sshFavorites } from "../lib/ssh"
+import { attachment, authUrl, events as calendarEvents, googleState, thread as mailThread, threads as mailThreads, unreadCount } from "../lib/google"
 import { sessionTurnCosts, spanOf, spendSince } from "../lib/spend"
 import { sheetOf } from "../lib/community-pets"
 import { isUdid, screenOf, simulators, stream as simulatorStream } from "../lib/simulator"
@@ -374,6 +375,27 @@ export async function handleRead(url: URL): Promise<Response | null> {
   if (sim && isUdid(sim[1])) return sim[2] === "stream" ? simulatorStream(sim[1]) : json({ screen: await screenOf(sim[1]) })
   // Pets (lib/pets.ts): the packs to open, the pets you have, the one out.
   if (path === "/api/ssh") return json({ favorites: await sshFavorites() })
+  // Google (lib/google.ts): the connection, your mail, your calendar.
+  if (path === "/api/google") return json(await googleState())
+  if (path.startsWith("/api/google/") || path.startsWith("/api/mail/") || path.startsWith("/api/calendar/")) {
+    const p = url.searchParams
+    try {
+      if (path === "/api/google/auth-url") return json({ url: await authUrl() })
+      if (path === "/api/mail/threads") return json(await mailThreads({ folder: p.get("folder") ?? undefined, q: p.get("q") ?? undefined, pageToken: p.get("page") ?? undefined }))
+      if (path === "/api/mail/thread") return json(await mailThread(p.get("id") ?? ""))
+      if (path === "/api/mail/unread") return json({ unread: await unreadCount() })
+      if (path === "/api/mail/attachment") {
+        const name = (p.get("name") ?? "attachment").replace(/["\\\r\n]/g, "_")
+        // An image a message shows (inline): its own type, so the page draws it.
+        const mime = p.get("inline") && /^image\/[\w.+-]+$/.test(p.get("mime") ?? "") && !/svg/i.test(p.get("mime")!) ? p.get("mime")! : null
+        if (mime) return new Response(await attachment(p.get("m") ?? "", p.get("a") ?? ""), { headers: { "content-type": mime, "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } })
+        return new Response(await attachment(p.get("m") ?? "", p.get("a") ?? ""), { headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` } })
+      }
+      if (path === "/api/calendar/events") return json({ events: await calendarEvents(p.get("from") ?? "", p.get("to") ?? "") })
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  }
   if (path === "/api/pets") return json(await petsState())
   // Every pet a pack can hold (codex-pets.net's, rated), and the sheet of one brought home.
   if (path === "/api/pets/catalog") return json({ pets: await petsCatalog() })

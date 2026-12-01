@@ -10,6 +10,7 @@ import { lazyView } from "@/lib/lazy-view"
 import { useIsDots } from "@/lib/board-style"
 import type { View } from "./order"
 import { useFlip } from "./flip"
+import { GoogleGate } from "@/features/google/Gate"
 import { dragging, groupBy, showDone, useBoardCards, view as viewStore, whereTo } from "./state"
 import { Board, Inbox, Tiers, useViewCards } from "./Views"
 
@@ -38,6 +39,10 @@ const PipelineView = lazyView(() => import("@/features/jira/PipelineView").then(
 // SSH Center: xterm.js loads the first time it shows.
 const SshCenter = lazyView(() => import("@/features/ssh/SshCenter").then(m => m.SshCenter))
 
+// Mail and Calendar (Google): they load the first time they show.
+const MailView = lazyView(() => import("@/features/google/MailView").then(m => m.MailView))
+const CalendarView = lazyView(() => import("@/features/google/CalendarView").then(m => m.CalendarView))
+
 // React Flow and the canvas load the first time the canvas shows.
 const Canvas = lazyView(() => import("@/features/canvas/Canvas").then(m => m.Canvas))
 
@@ -45,7 +50,7 @@ const Canvas = lazyView(() => import("@/features/canvas/Canvas").then(m => m.Can
 // its shader loads only then, and nothing stands in for it meanwhile.
 const DotField = lazy(() => import("@/features/canvas/Backdrop").then(m => ({ default: m.Backdrop })))
 
-export const VIEW_TITLE: Record<View, string> = { inbox: "Inbox", board: "Board", canvas: "Canvas", tiers: "Tiers", tickets: "Tickets", pipeline: "Pipeline", ssh: "SSH Center" }
+export const VIEW_TITLE: Record<View, string> = { inbox: "Inbox", board: "Board", canvas: "Canvas", tiers: "Tiers", tickets: "Tickets", pipeline: "Pipeline", ssh: "SSH Center", mail: "Mail", calendar: "Calendar" }
 
 export function MainView() {
   const view = useShownView()
@@ -60,6 +65,8 @@ export function MainView() {
   useFlip(root, scope, whereTo, view !== "canvas")
   if (view === "canvas" && hasData) return <Canvas />
   if (view === "ssh") return <SshCenter />
+  if (view === "mail") return <GoogleGate what="mail"><MailView /></GoogleGate>
+  if (view === "calendar") return <GoogleGate what="calendar"><CalendarView /></GoogleGate>
   return (
     <div ref={root} className={cn("absolute inset-0 flex flex-col", isDragging && "is-dragging")}>
       {hasField && <Suspense fallback={null}><DotField /></Suspense>}

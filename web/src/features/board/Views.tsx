@@ -401,7 +401,7 @@ export function ViewTools({ view }: { view: View }) {
   const by = groupBy.use()
   const isDone = showDone.use()
   const isDrawing = drawingZone.use()
-  if (view === "tickets" || view === "pipeline" || view === "ssh") return null // its own tools are in the view
+  if (view === "tickets" || view === "pipeline" || view === "ssh" || view === "mail" || view === "calendar") return null // its own tools are in the view
   if (view === "canvas")
     return (
       <>

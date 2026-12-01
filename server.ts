@@ -34,6 +34,7 @@ import { startPipelinePoll } from "./lib/pipeline"
 import { startJobsWatch } from "./lib/jobs"
 import { handleRead } from "./routes/read"
 import { socketData, sshSocket } from "./lib/ssh"
+import { finishAuth } from "./lib/google"
 import { handleSession } from "./routes/session"
 import { handleUpload, handleWrite } from "./routes/write"
 
@@ -79,6 +80,20 @@ async function route(req: Request, server: Bun.Server): Promise<Response | undef
     if (global) return global
     const session = path.match(/^\/api\/sessions\/([\w-]+)\/(\w+)$/)
     return session ? handleSession(session[1]!, session[2]!, body) : json({ error: "not found" }, 404)
+  }
+
+  // Google's sign-in comes back here (lib/google.ts), from Google's own site.
+  if (path === "/google/callback") {
+    let message = ""
+    try {
+      await finishAuth(url)
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err)
+    }
+    const page = message
+      ? `<p style="color:#c2410c">Could not connect Google: ${message.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`)}</p><p><a href="/">Back to the board</a></p>`
+      : `<p>Google is connected. Back to the board…</p><script>try{localStorage.setItem("ac.view",JSON.stringify("mail"))}catch(e){}location.replace("/")</script>`
+    return new Response(`<!doctype html><meta charset="utf-8"><title>Agent Center</title><body style="font:14px -apple-system,system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0">${page}`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } })
   }
 
   // The code editor, downloaded on first use (lib/monaco.ts).

@@ -3,7 +3,12 @@
 // the top bar with the view's name, the search and "Next up", the view, and
 // a session's panel sliding over them from the right.
 import { waitsForYou } from "@/features/jira/pipeline-board"
-import { Menu, PawPrint } from "lucide-react"
+import { LayoutGrid, Menu, PawPrint } from "lucide-react"
+import { CalendarLogo, GmailLogo } from "@/features/google/logos"
+import { persistedStore } from "@/lib/store"
+import type { ReactNode } from "react"
+import { cn } from "@/lib/utils"
+import { mailUnread } from "@/features/google/google"
 import { MotionConfig } from "motion/react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { yours } from "@/features/board/state"
@@ -205,17 +210,9 @@ function TopBar({ waiting, onSearch }: { waiting: number; onSearch: () => void }
   const chosen = repoFilter.use()
   const repoName = useLive(l => (chosen ? l.snapshot?.repos.find(r => r.root === chosen)?.name : undefined))
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-5 max-[860px]:gap-2 max-[860px]:px-3">
+    <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line bg-side pr-5 pl-2 max-[860px]:gap-2 max-[860px]:pr-3">
       <Button variant="ghost" size="icon-sm" className="min-[861px]:hidden" onClick={() => sideOpen.set(!sideOpen.get())} title="Menu"><Menu /></Button>
-      <h1 className="m-0 flex items-baseline gap-2 text-[15px] font-[650] tracking-[-0.01em] whitespace-nowrap">
-        {VIEW_NAME[shown]}
-        {repoName && (
-          <button className="group inline-flex items-center gap-1 text-[13px] font-medium text-text-muted hover:text-text" onClick={() => repoFilter.set(null)}
-            title="You only see this repo. Click to see all">
-            <span className="mr-1 text-faint">/</span>{repoName}<Anim.X size={11} className="opacity-55 group-hover:opacity-100" />
-          </button>
-        )}
-      </h1>
+      <Tabs shown={shown} repoName={repoName} />
       <button onClick={onSearch} title="Search all conversations (⌘K or /)"
         className="ml-auto flex h-8 w-[min(340px,34vw)] cursor-text items-center gap-[7px] rounded-md border border-line-strong bg-surface px-2.5 text-left text-[13.5px] text-faint transition-[border-color,box-shadow] duration-[120ms] hover:border-brand focus-visible:border-brand focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none max-[860px]:w-auto max-[860px]:flex-1">
         <Anim.Search size={15} />
@@ -232,6 +229,57 @@ function TopBar({ waiting, onSearch }: { waiting: number; onSearch: () => void }
       <PetsButton />
       <Button className="size-8 px-0 min-[861px]:hidden" onClick={() => openDialog({ kind: "new" })} title="New session (N)"><Anim.Plus size={15} /></Button>
     </header>
+  )
+}
+
+// The top bar's tabs, at its left, as a browser's: the board (the view you
+// were on, and the repo you filter by), Gmail and Calendar. The one open
+// joins the page below it.
+const lastBoardView = persistedStore<View>("lastBoardView", "inbox")
+const isGoogle = (v: View) => v === "mail" || v === "calendar"
+function Tabs({ shown, repoName }: { shown: View; repoName?: string }) {
+  const unread = mailUnread.use()
+  const last = lastBoardView.use()
+  useEffect(() => void (!isGoogle(shown) && lastBoardView.set(shown)), [shown])
+  const board = isGoogle(shown) ? last : shown
+  const tab = (isOn: boolean, onClick: () => void, title: string, children: ReactNode) => (
+    <button type="button" role="tab" aria-selected={isOn} onClick={onClick} title={title}
+      className={cn("group relative -mb-px flex h-[42px] max-w-[240px] min-w-0 items-center gap-2 rounded-t-[10px] border border-b-0 px-3.5 text-[13px] whitespace-nowrap transition-colors duration-100",
+        isOn ? "z-[1] border-line bg-background font-[650] text-text shadow-[0_-1px_2px_rgb(0_0_0/0.04)]" : "border-transparent font-medium text-text-muted hover:bg-hover hover:text-text",
+        "max-[860px]:px-2.5")}>
+      {/* What lies under the open tab: the bar's line, hidden there. */}
+      {isOn && <i aria-hidden className="absolute inset-x-0 -bottom-px h-px bg-background" />}
+      {children}
+    </button>
+  )
+  return (
+    <nav role="tablist" aria-label="Board, Gmail and Calendar" className="flex min-w-0 items-end gap-1 self-end">
+      {tab(!isGoogle(shown), () => view.set(board), VIEW_NAME[board], (
+        <>
+          <LayoutGrid className="size-4 shrink-0 text-brand" />
+          <span className="truncate">{VIEW_NAME[board]}</span>
+          {repoName && !isGoogle(shown) && (
+            <span role="button" tabIndex={0} className="inline-flex items-center gap-1 truncate text-[12.5px] font-medium text-text-muted hover:text-text" onClick={e => (e.stopPropagation(), repoFilter.set(null))}
+              title="You only see this repo. Click to see all">
+              <span className="text-faint">/</span>{repoName}<Anim.X size={11} className="opacity-55" />
+            </span>
+          )}
+        </>
+      ))}
+      {tab(shown === "mail", () => view.set("mail"), "Gmail (8)", (
+        <>
+          <GmailLogo className="h-[13px] w-[17px] shrink-0" />
+          <span className="max-[1080px]:hidden">Gmail</span>
+          {unread > 0 && <span className="inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-[9px] bg-[#ea4335] px-1 text-[10.5px] font-bold text-white tabular-nums">{unread > 99 ? "99+" : unread}</span>}
+        </>
+      ))}
+      {tab(shown === "calendar", () => view.set("calendar"), "Calendar (9)", (
+        <>
+          <CalendarLogo className="size-[17px] shrink-0" />
+          <span className="max-[1080px]:hidden">Calendar</span>
+        </>
+      ))}
+    </nav>
   )
 }
 
