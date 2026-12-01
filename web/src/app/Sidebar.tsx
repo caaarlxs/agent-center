@@ -1,71 +1,92 @@
-// The left column (sidebar.js): new session and "Catch me up", the views, the
-// repos to filter by, the plan's limits, what the sessions take in memory,
-// the folder of sent files, and the live connection, alerts, Setup and the
-// guide at the foot. It folds to icons (slim), and in a narrow window
-// it is a drawer over the page.
+// The rail at the left (open, with each one's name, or folded to icons; your
+// choice is kept): the board's sections (Sessions, Tickets,
+// Pipeline, Mail, Calendar, SSH), each with what waits there, and at its foot
+// the 5-hour limit as a ring (a click: the limits, what the sessions take in
+// memory and the sent files), the session you customize the board from, the
+// general context, the alerts, Settings and the guide. Each section's own
+// views and tools are in the top bar (App.tsx TopBar).
 import { appIcon } from "@/lib/app-icon"
 import { jiraSetup, loadJira } from "@/features/jira/jira"
 import { mailUnread, watchGoogle } from "@/features/google/google"
-import { BellOff, BookText, TerminalSquare, Mail, CalendarDays, CircleHelp, Ticket, Columns3, Inbox, List, PanelLeft, Paperclip, Volume2, VolumeX, Workflow } from "lucide-react"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { BellOff, BookText, CalendarDays, CircleHelp, Mail, PanelLeftClose, PanelLeftOpen, Paperclip, TerminalSquare, Ticket, Volume2, VolumeX, Workflow } from "lucide-react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { yours } from "@/features/board/state"
 import { toast } from "@/lib/notify"
-import { Button } from "@/components/ui/button"
-import { Kbd } from "@/components/ui/kbd"
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Snapshot } from "@/lib/api-types"
 import { post } from "@/lib/api"
 import { bytesText, memText, MEMORY_DETAIL, MEMORY_LISTED, MEMORY_WARN } from "@/lib/format"
 import { useLive } from "@/lib/live"
-import { persistedStore } from "@/lib/store"
+import { useNow } from "@/lib/now"
+import { createStore, persistedStore } from "@/lib/store"
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { cn } from "@/lib/utils"
-import { repoDot } from "@/features/session/state"
 import { notify, sound, speech, toggleNotify, toggleSound, toggleSpeech } from "@/features/alerts/prefs"
-import { Limits, SlimLimits } from "@/features/limits/Limits"
+import { Limits } from "@/features/limits/Limits"
+import { limitRows } from "@/features/limits/pace"
 import { usePipelineCounts } from "@/features/jira/pipeline-seen"
 import { waitsForYou } from "@/features/jira/pipeline-board"
 import { CustomizeButton } from "./CustomizeButton"
 import { openDialog } from "./open-dialog"
 import { openSession } from "./open-session"
-import { repoFilter, sideOpen, view, type View } from "./view-state"
-import { Mem, Num } from "@/components/common/Num"
+import { view, type View } from "./view-state"
+import { Mem } from "@/components/common/Num"
 import { Anim } from "@/components/icons/animated"
 
-export const sideFolded = persistedStore("sideSlim", false) // the classic board's name for it
-export const toggleFolded = () => sideFolded.set(!sideFolded.get())
+// The views that show your sessions: one section, the last one used.
+export const SESSION_VIEWS: View[] = ["inbox", "board", "canvas", "tiers"]
+export const isSessionView = (v: View) => SESSION_VIEWS.includes(v)
+export const lastSessionView = persistedStore<View>("lastSessionView", "inbox")
 
-// A row of the views or repos list (.nav button): muted, the chosen one raised.
-const navRow = (isOn: boolean, isSlim: boolean) =>
-  cn(
-    "relative flex h-[30px] w-full shrink-0 items-center gap-[9px] rounded-[7px] px-2 text-left font-medium text-text-muted transition-colors duration-100",
-    isOn ? "bg-surface text-text shadow-[0_1px_2px_rgb(0_0_0/0.06)]" : "hover:bg-hover hover:text-text",
-    isSlim && "justify-center gap-0 px-0",
-  )
+// Open (each one's name beside its icon) or folded to icons; kept in this browser.
+export const railOpen = persistedStore("railOpen", false)
+const RAIL_W = "56px"
+const OPEN_W = "216px"
+const widthOf = (isOpen: boolean) => (isOpen ? OPEN_W : RAIL_W)
+// The limits' detail, open in the rail: the rail widens over the page for it
+// (its place in the layout stays), with names, and folds back when it closes.
+const limitsDetail = createStore(false)
+const DETAIL_W = "300px"
+const useWide = () => railOpen.use() || limitsDetail.use()
 
-// A count beside Inbox or Pipeline: what asks you (amber), what is new
-// (brand), agents at work (green).
-function Pill({ tone, title, children, isSlim }: { tone: "ask" | "new" | "work"; title: string; children: ReactNode; isSlim: boolean }) {
-  return (
-    <span title={title}
-      className={cn("inline-flex h-[18px] min-w-5 items-center justify-center rounded-[9px] px-1.5 text-[11px] font-[650] tabular-nums",
-        tone === "ask" ? "bg-ask-soft text-ask" : tone === "work" ? "bg-work-soft text-work" : "bg-brand-soft text-brand",
-        isSlim && "absolute top-px right-0.5 h-[15px] min-w-4 px-1 text-[10px]")}>
+// The look of a rail button, folded (an icon) or open (the icon and its name).
+export const railLook = (isOpen: boolean, isOn = false) =>
+  cn("relative shrink-0 rounded-[10px] text-text-muted transition-[background-color,color,transform] duration-100 hover:bg-hover hover:text-text active:scale-[0.97] [&_svg]:size-[18px] [&_svg]:shrink-0",
+    isOpen ? "flex h-9 w-full items-center gap-2.5 px-2.5 text-left text-[13px] font-medium" : "grid size-10 place-items-center",
+    isOn && "bg-surface text-text shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-line")
+
+// A rail button: an icon (its name beside it on hover), or, open, the icon
+// and its name; the section open, raised.
+function RailButton({ label, name, isOn, onClick, children, badge, className, wide }: { label: ReactNode; name?: string; isOn?: boolean; onClick?: () => void; children: ReactNode; badge?: ReactNode; className?: string; wide?: ReactNode }) {
+  const isOpen = useWide()
+  const button = (
+    <button type="button" onClick={onClick} aria-label={name ?? (typeof label === "string" ? label : undefined)} aria-current={isOn ? "page" : undefined}
+      className={cn(railLook(isOpen, isOn), className)}>
+      {isOn && <i aria-hidden className={cn("absolute top-2 bottom-2 w-[3px] rounded-r-full bg-brand", isOpen ? "-left-2.5" : "-left-2")} />}
       {children}
-    </span>
+      {isOpen && <span className="min-w-0 flex-1 truncate">{wide ?? label}</span>}
+      {badge}
+    </button>
+  )
+  if (isOpen) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={8}>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
-const VIEWS: { key: View; label: string; title: string; icon: ReactNode }[] = [
-  { key: "inbox", label: "Inbox", title: "Inbox (1)", icon: <Inbox className="size-4 shrink-0" /> },
-  { key: "board", label: "Board", title: "Board (2)", icon: <Columns3 className="size-4 shrink-0" /> },
-  { key: "canvas", label: "Canvas", title: "Canvas (3)", icon: <Anim.LayoutGrid size={16} /> },
-  { key: "tiers", label: "Tiers", title: "Tiers: sessions by importance (4)", icon: <List className="size-4 shrink-0" /> },
-  { key: "tickets", label: "Tickets", title: "Your Jira tickets (5)", icon: <Ticket className="size-4 shrink-0" /> },
-  { key: "pipeline", label: "Pipeline", title: "Tickets agents work on, by stage (6)", icon: <Workflow className="size-4 shrink-0" /> },
-  { key: "ssh", label: "SSH Center", title: "SSH Center: your machines, a terminal on each (7)", icon: <TerminalSquare className="size-4 shrink-0" /> },
-  { key: "mail", label: "Mail", title: "Your Gmail (8)", icon: <Mail className="size-4 shrink-0" /> },
-  { key: "calendar", label: "Calendar", title: "Your Google Calendar (9)", icon: <CalendarDays className="size-4 shrink-0" /> },
-]
+// A count on a rail icon: what asks you (amber), what is new (brand), agents at work (green).
+function Badge({ tone, children }: { tone: "ask" | "new" | "work"; children: ReactNode }) {
+  const isOpen = useWide()
+  return (
+    <span className={cn("inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums", isOpen ? "shrink-0" : "absolute -top-0.5 -right-0.5 ring-2 ring-side",
+      tone === "ask" ? "bg-ask text-surface" : tone === "work" ? "bg-work text-surface" : "bg-brand text-brand-text")}>{children}</span>
+  )
+}
+const count = (n: number) => (n > 99 ? "99+" : String(n))
 
 // A row under the limits (.side-uploads): icon, words, a number on the right.
 const sideRow = (isSlim: boolean) =>
@@ -146,14 +167,93 @@ function SentFiles({ isSlim }: { isSlim: boolean }) {
   )
 }
 
-// A small button at the foot (.ghost-btn): muted, brand when on.
-const footBtn = (isOn = false) =>
-  cn("inline-flex items-center gap-1.5 rounded-md p-1 text-text-muted transition-[color,background-color,transform] duration-[120ms] hover:bg-hover hover:text-text active:scale-[0.92]", isOn && "text-brand hover:text-brand")
+// The 5-hour limit, as a ring: how much is used, in the colour of its pace.
+// A click unfolds the limits, the memory the sessions take and the sent
+// files in the rail itself (LimitsDetail), the rail widening for them.
+const RING = { ok: "var(--text-muted)", ask: "var(--ask)", bad: "var(--bad)" }
+function LimitsRing() {
+  const limits = useLive(l => l.snapshot?.limits)
+  const memory = useLive(l => l.snapshot?.memory)
+  const now = useNow()
+  const isOpen = limitsDetail.use()
+  const rows = limits?.windows.length ? limitRows(limits, now) : []
+  const five = rows.find(r => r.kind === "five_hour") ?? rows[0]
+  const isTense = memory && memory.pressure !== "normal"
+  const label = five ? `${five.label}: ${five.pct}% used${five.left ? `, resets in ${five.left}` : ""}${rows.filter(r => r !== five).map(r => ` · ${r.label}: ${r.pct}%`).join("")}` : "Limits, memory and sent files"
+  return (
+    <RailButton label={label} isOn={isOpen} onClick={() => limitsDetail.set(!isOpen)}
+      wide={five ? <span className="flex flex-col leading-tight"><span>{five.label}: {five.pct}%</span>{five.left && <span className="text-[11px] text-faint">Resets in {five.left}</span>}</span> : "Limits and memory"}>
+      {five ? (
+        <span className={cn("grid size-[30px] shrink-0 place-items-center rounded-full text-[10px] font-bold tabular-nums transition-transform duration-300", five.tone === "bad" ? "text-bad" : five.tone === "ask" ? "text-ask" : "text-text-muted", isOpen && "rotate-[360deg] scale-110")}
+          style={{ background: `radial-gradient(circle, var(--side) 11px, transparent 11.5px), conic-gradient(${RING[five.tone]} ${Math.min(100, five.pct)}%, var(--line-strong) 0)` }}>
+          {five.pct}
+        </span>
+      ) : <Anim.Gauge size={18} />}
+      {isTense && <i className="absolute top-1 right-1 size-2 rounded-full bg-run ring-2 ring-side" />}
+    </RailButton>
+  )
+}
+
+// The limits' detail, unfolding above the ring: a spring for its height, its
+// parts rising in one after another.
+function LimitsDetail({ cards }: { cards: Snapshot["cards"] }) {
+  const isOpen = limitsDetail.use()
+  const isStill = useReducedMotion()
+  const part = (i: number) => ({ initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0, transition: { delay: isStill ? 0 : 0.06 + i * 0.05, duration: 0.24 } } })
+  return (
+    <AnimatePresence initial={false}>
+      {isOpen && (
+        <motion.div key="limits" className="w-full overflow-hidden"
+          initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+          transition={isStill ? { duration: 0 } : { height: { type: "spring", stiffness: 300, damping: 32 }, opacity: { duration: 0.18 } }}>
+          <div className="flex max-h-[calc(100vh-330px)] flex-col overflow-y-auto pb-2 [scrollbar-width:thin]">
+            <motion.div {...part(0)}><Limits /></motion.div>
+            <motion.div {...part(1)}><SessionsMemory cards={cards} isSlim={false} /></motion.div>
+            <motion.div {...part(2)}><SentFiles isSlim={false} /></motion.div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+// The alerts, together: notifications, the chime and reading aloud (Settings › Alerts has more).
+function AlertsMenu() {
+  const isRailOpen = useWide()
+  const isSound = sound.use() === "on"
+  const notifyState = notify.use()
+  const speechMode = speech.use().mode
+  const isAny = isSound || notifyState === "on" || speechMode !== "off"
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="Alerts" className={railLook(isRailOpen)}>
+              {isAny ? <Anim.Bell size={18} /> : <BellOff />}
+              {isRailOpen && <span className="min-w-0 flex-1 truncate">Alerts</span>}
+            </button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="right" sideOffset={8}>Alerts</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-72">
+        <DropdownMenuLabel>When a session finishes or asks you</DropdownMenuLabel>
+        <DropdownMenuCheckboxItem checked={notifyState === "on"} disabled={notifyState === "blocked"} onSelect={e => (e.preventDefault(), toggleNotify())}>
+          {notifyState === "blocked" ? "Notifications: blocked by Chrome" : "macOS notification, in another window"}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem checked={isSound} onSelect={e => (e.preventDefault(), toggleSound())}>
+          <span className="flex items-center gap-2">{isSound ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}A chime</span>
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem checked={speechMode !== "off"} onSelect={e => (e.preventDefault(), toggleSpeech())}>
+          <span className="flex items-center gap-2"><Anim.AudioLines size={14} />The Mac reads it aloud</span>
+        </DropdownMenuCheckboxItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 export function Sidebar() {
-  const isSlimChosen = sideFolded.use()
-  const isDrawerOpen = sideOpen.use()
-  const isSlim = isSlimChosen && !isDrawerOpen // the drawer always shows words
   const hasJira = !!jiraSetup.use()
   // The pipeline shows only where a team set it up (its stages' instructions).
   const hasPipeline = useLive(l => l.snapshot?.features?.pipeline === true)
@@ -161,7 +261,6 @@ export function Sidebar() {
   // Mail and Calendar (Google): the unread count, once it is connected.
   const mailCount = mailUnread.use()
   useEffect(watchGoogle, [])
-  const repos = useLive(l => l.snapshot?.repos) ?? []
   const cards = yours(useLive(l => l.snapshot?.cards) ?? [])
   const needsYou = useLive(l => l.snapshot?.pipelines.filter(waitsForYou).length) ?? 0
   const pipelines = useLive(l => l.snapshot?.pipelines)
@@ -169,138 +268,66 @@ export function Sidebar() {
   const agents = usePipelineCounts(useMemo(() => [...(pipelines ?? []), ...(jobs ?? [])], [pipelines, jobs]))
   const version = useLive(l => l.snapshot?.version) // the commit the board runs
   const isConnected = useLive(l => l.isConnected)
-  const chosen = repoFilter.use()
   const shown = view.use()
-  const isSound = sound.use() === "on"
-  const notifyState = notify.use()
-  const speechMode = speech.use().mode
+  const last = lastSessionView.use()
+  useEffect(() => void (isSessionView(shown) && lastSessionView.set(shown)), [shown])
   const open = cards.filter(c => c.column !== "done")
   const asking = open.filter(c => c.column === "asking").length
   const unread = open.filter(c => c.isUnread).length
-  const chooseRepo = (root: string | null) => (repoFilter.set(root), sideOpen.set(false))
-  const chooseView = (v: View) => (view.set(v), sideOpen.set(false))
+  const go = (v: View) => () => view.set(v)
+  const isOpen = useWide()
+  const isDetail = limitsDetail.use()
+  const width = widthOf(railOpen.use()) // its place in the layout; the detail widens it over the page
+  useEffect(() => document.documentElement.style.setProperty("--side-w", width), [width])
+  // The detail closes on a click outside the rail, or Esc.
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!isDetail) return
+    const onDown = (e: PointerEvent) => !panel.current?.contains(e.target as Node) && limitsDetail.set(false)
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && limitsDetail.set(false)
+    addEventListener("pointerdown", onDown, true)
+    addEventListener("keydown", onKey)
+    return () => (removeEventListener("pointerdown", onDown, true), removeEventListener("keydown", onKey))
+  }, [isDetail])
   return (
-    <>
-      {/* The drawer's scrim, in a narrow window. */}
-      <div onClick={() => sideOpen.set(false)} aria-hidden
-        className={cn("fixed inset-0 z-[44] bg-black/30 transition-opacity duration-200 min-[861px]:hidden", isDrawerOpen ? "opacity-100" : "pointer-events-none opacity-0")} />
-      <aside data-sidebar
-        className={cn(
-          "flex h-full shrink-0 flex-col border-r border-line bg-side transition-[width,translate] duration-200 ease-(--ease-out)",
-          isSlim ? "w-[60px] px-2 pt-3.5 pb-2.5" : "w-64 px-2.5 pt-3.5 pb-2.5",
-          "max-[860px]:fixed max-[860px]:inset-y-0 max-[860px]:left-0 max-[860px]:z-[45] max-[860px]:w-[260px] max-[860px]:duration-[220ms]",
-          isDrawerOpen ? "max-[860px]:shadow-pop" : "max-[860px]:-translate-x-full",
+    <aside data-sidebar className="relative z-40 h-full shrink-0" style={{ width }}>
+    <div ref={panel} className={cn("absolute inset-y-0 left-0 flex flex-col gap-1 overflow-x-hidden border-r border-line bg-side py-3 transition-[width,box-shadow] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)]", isOpen ? "items-stretch px-2.5" : "items-center", isDetail && "shadow-pop")}
+      style={{ width: isDetail ? DETAIL_W : width }}>
+      <div className={cn("mb-2 flex h-10 items-center gap-2.5", isOpen ? "px-2.5" : "justify-center")} title={isConnected ? `Agent Center · live${version ? ` · ${version.commit}` : ""}` : "Agent Center · reconnecting…"}>
+        <span className="relative shrink-0"><BrandMark /><i className={cn("absolute -right-1 -bottom-1 size-[7px] rounded-full ring-2 ring-side", isConnected ? "bg-work" : "bg-faint")} /></span>
+        {isOpen && <b className="truncate text-sm font-[650] tracking-[-0.01em]">Agent Center</b>}
+      </div>
+      <nav aria-label="Sections" className={cn("flex flex-col gap-1", isOpen ? "items-stretch" : "items-center")}>
+        <RailButton name="Sessions" label={<>Sessions <span className="text-faint">1–4</span></>} isOn={isSessionView(shown)} onClick={go(isSessionView(shown) ? shown : isSessionView(last) ? last : "inbox")}
+          badge={asking > 0 ? <Badge tone="ask">{count(asking)}</Badge> : unread > 0 ? <Badge tone="new">{count(unread)}</Badge> : undefined}>
+          <Anim.LayoutGrid size={18} />
+        </RailButton>
+        {hasJira && <RailButton name="Tickets" label={<>Tickets <span className="text-faint">5</span></>} isOn={shown === "tickets"} onClick={go("tickets")}><Ticket /></RailButton>}
+        {hasJira && hasPipeline && (
+          <RailButton name="Pipeline" label={<>Pipeline <span className="text-faint">6</span></>} isOn={shown === "pipeline"} onClick={go("pipeline")}
+            badge={needsYou > 0 ? <Badge tone="ask">{count(needsYou)}</Badge> : agents.toRead > 0 ? <Badge tone="new">{count(agents.toRead)}</Badge> : agents.working > 0 ? <Badge tone="work">{count(agents.working)}</Badge> : undefined}>
+            <Workflow />
+          </RailButton>
         )}
-        ref={el => void el?.ownerDocument.documentElement.style.setProperty("--side-w", isSlim ? "60px" : "256px")}>
-        <div className={cn("flex items-center gap-[9px] px-2 pt-0.5 pb-4 text-sm font-[650] short:pb-2.5 tracking-[-0.01em]", isSlim && "flex-col gap-3 px-0 pb-3.5")}>
-          <BrandMark />
-          {!isSlim && <span>Agent Center</span>}
-          <button className={cn(footBtn(), !isSlim && "ml-auto", "max-[860px]:hidden")} onClick={toggleFolded} title={isSlim ? "Show the sidebar" : "Fold the sidebar to icons"}>
-            <PanelLeft className="size-[15px]" />
-          </button>
-        </div>
-        {/* Everything up to the footer scrolls when the window is too short for it (a page zoomed in). */}
-        <div className={cn("-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1 [scrollbar-width:thin]", isSlim && "mx-0 px-0")}>
-        <div className="mx-0.5 mb-3.5 flex flex-col gap-1.5 short:mb-2.5">
-          <Button className={cn("h-[34px] w-full justify-start gap-2", isSlim && "justify-center gap-0 px-0")} onClick={() => openDialog({ kind: "new" })} title="New session (N)">
-            <Anim.Plus size={15} />{!isSlim && <>New session<Kbd className="ml-auto">N</Kbd></>}
-          </Button>
-          <Button variant="outline" className={cn("h-[34px] w-full justify-start gap-2", isSlim && "justify-center gap-0 px-0")} onClick={() => openDialog({ kind: "digest" })}
-            title="Summary of what your sessions did since you last looked (D)">
-            <Anim.Sun size={14} />{!isSlim && <>Catch me up<Kbd className="ml-auto">D</Kbd></>}
-          </Button>
-          <Button variant="outline" className={cn("h-[34px] w-full justify-start gap-2", isSlim && "justify-center gap-0 px-0")} onClick={() => openDialog({ kind: "context" })}
-            title="General context: ~/.claude/CLAUDE.md, what Claude reads in every session. See it and edit it">
-            <BookText className="size-3.5" />{!isSlim && "General context"}
-          </Button>
-          <CustomizeButton isSlim={isSlim} />
-        </div>
-        <nav className="flex flex-col gap-px">
-          {VIEWS.filter(v => (v.key === "tickets" ? hasJira : v.key === "pipeline" ? hasJira && hasPipeline : true)).map(v => (
-            <button key={v.key} className={navRow(shown === v.key, isSlim)} onClick={() => chooseView(v.key)} title={v.title}>
-              {v.icon}{!isSlim && v.label}
-              {v.key === "inbox" && (unread > 0 || asking > 0) && (
-                <span className={cn("flex gap-1", !isSlim && "ml-auto")}>
-                  {unread > 0 && !isSlim && <Pill tone="new" title="Updated since you last looked" isSlim={isSlim}><Num value={unread} suffix=" new" /></Pill>}
-                  {asking > 0 && <Pill tone="ask" title="Asking you something" isSlim={isSlim}><Num value={asking} /></Pill>}
-                </span>
-              )}
-              {v.key === "mail" && mailCount > 0 && (
-                <span className={cn("flex gap-1", !isSlim && "ml-auto")}><Pill tone="new" title="Unread in your inbox" isSlim={isSlim}><Num value={mailCount} /></Pill></span>
-              )}
-              {v.key === "pipeline" && (needsYou > 0 || agents.working > 0 || agents.toRead > 0) && (
-                <span className={cn("flex gap-1", !isSlim && "ml-auto")}>
-                  {agents.working > 0 && !isSlim && <Pill tone="work" title="Agents at work" isSlim={isSlim}><Num value={agents.working} /></Pill>}
-                  {agents.toRead > 0 && <Pill tone="new" title="Agents that finished since you last opened them: open one in the Pipeline to read it" isSlim={isSlim}><Num value={agents.toRead} suffix={isSlim ? "" : " new"} /></Pill>}
-                  {needsYou > 0 && <Pill tone="ask" title="Tickets waiting for you: a question, a step, something to fix or to check by hand" isSlim={isSlim}><Num value={needsYou} /></Pill>}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-        {!isSlim && <div className="mx-2 mt-[18px] mb-1.5 text-[11px] font-semibold tracking-[0.05em] text-faint uppercase">Repos</div>}
-        <nav className={cn("-mx-1 flex min-h-[88px] flex-1 flex-col gap-px overflow-y-auto px-1", isSlim && "mx-0 mt-2 px-0")}>
-          <button className={cn(navRow(!chosen, isSlim), "h-7 font-[450]")} onClick={() => chooseRepo(null)} title={isSlim ? "All" : undefined}>
-            <i className="size-[9px] shrink-0 rounded-[3px] bg-[conic-gradient(hsl(20_70%_58%),hsl(140_50%_50%),hsl(220_70%_62%),hsl(300_50%_60%),hsl(20_70%_58%))]" />
-            {!isSlim && <>All<span className="ml-auto text-[11.5px] text-faint tabular-nums">{open.length}</span></>}
-          </button>
-          {repos.map(r => {
-            const row = (
-              <button className={cn(navRow(chosen === r.root, isSlim), "h-7 font-[450]")} title={isSlim ? undefined : r.root}
-                onClick={() => chooseRepo(chosen === r.root ? null : r.root)}>
-                <i className="size-[9px] shrink-0 rounded-[3px]" style={{ background: repoDot(r.name) }} />
-                {!isSlim && <><span className="min-w-0 truncate">{r.name}</span><span className="ml-auto text-[11.5px] text-faint tabular-nums">{r.count || ""}</span></>}
-              </button>
-            )
-            return isSlim ? (
-              <Tooltip key={r.root}>
-                <TooltipTrigger asChild>{row}</TooltipTrigger>
-                <TooltipContent side="right">{r.name}</TooltipContent>
-              </Tooltip>
-            ) : <span key={r.root} className="contents">{row}</span>
-          })}
-        </nav>
-        {isSlim ? <SlimLimits /> : <Limits />}
-        <SessionsMemory cards={cards} isSlim={isSlim} />
-        <SentFiles isSlim={isSlim} />
-        </div>
-        <footer className={cn("mt-2 flex shrink-0 items-center justify-between border-t border-line px-1.5 pt-2.5", isSlim && "flex-col gap-2 px-0")}>
-          {/* The version under "Live", so the row of buttons never breaks in a narrow window. */}
-          {/* Two columns: the dot beside "Live", the version under its text. */}
-          <span className="grid shrink-0 grid-cols-[7px_auto] items-center gap-x-1.5 text-xs leading-tight text-text-muted" title={isSlim ? (isConnected ? "Live" : "Reconnecting…") : undefined}>
-            <i className={cn("size-[7px] rounded-full", isConnected ? "bg-work shadow-[0_0_0_3px_var(--work-soft)]" : "bg-faint")} />
-            {!isSlim && <span className="whitespace-nowrap">{isConnected ? "Live" : "Reconnecting…"}</span>}
-            {!isSlim && version && (
-              <span className="col-start-2 font-mono text-[10.5px] text-faint" title={`Version ${version.commit} · ${new Date(version.date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`}>
-                {version.commit}
-              </span>
-            )}
-          </span>
-          {!isSlim && (
-            <>
-              <button className={footBtn(notifyState === "on")} onClick={toggleNotify}
-                title={notifyState === "on" ? "Notifications on: a macOS notification when a session asks you something while you are in another window. Click to turn them off" : notifyState === "blocked" ? "Chrome blocks notifications for this app" : "Notify me (macOS) when a session asks me something while I am in another window"}>
-                {notifyState === "on" ? <Anim.Bell size={15} /> : <BellOff className="size-[15px]" />}
-              </button>
-              <button className={footBtn(isSound)} onClick={toggleSound}
-                title={isSound ? "Sound on: a chime when a session finishes or asks you something, also while you look at the board. Click to turn it off" : "Play a chime when a session finishes or asks me something, also while I look at the board"}>
-                {isSound ? <Volume2 className="size-[15px]" /> : <VolumeX className="size-[15px]" />}
-              </button>
-              <button className={footBtn(speechMode !== "off")} onClick={toggleSpeech}
-                title={speechMode !== "off" ? `Read aloud on (${speechMode === "all" ? "every session" : "sessions with the bell"}): the Mac says what a session did when its turn ends. Click to turn it off` : "Read aloud what a session did when its turn ends (voice and speed in Settings › Alerts)"}>
-                <Anim.AudioLines size={15} />
-              </button>
-            </>
-          )}
-          <button className={footBtn()} onClick={() => openDialog({ kind: "setup" })} title="Settings: setup, alerts, look"><Anim.Settings size={15} /></button>
-          {!isSlim && (
-            <button className={footBtn()} onClick={() => openDialog({ kind: "help" })} title="Guide: what the app does, and its shortcuts (?)">
-              <CircleHelp className="size-[15px]" /><Kbd>?</Kbd>
-            </button>
-          )}
-        </footer>
-      </aside>
-    </>
+        <RailButton name="Mail" label={<>Mail <span className="text-faint">8</span></>} isOn={shown === "mail"} onClick={go("mail")} badge={mailCount > 0 ? <Badge tone="new">{count(mailCount)}</Badge> : undefined}><Mail /></RailButton>
+        <RailButton name="Calendar" label={<>Calendar <span className="text-faint">9</span></>} isOn={shown === "calendar"} onClick={go("calendar")}><CalendarDays /></RailButton>
+        <RailButton name="SSH Center" label={<>SSH Center <span className="text-faint">7</span></>} isOn={shown === "ssh"} onClick={go("ssh")}><TerminalSquare /></RailButton>
+      </nav>
+      <span className="flex-1" />
+      <div className={cn("flex flex-col gap-1", isOpen ? "items-stretch" : "items-center")}>
+        <LimitsDetail cards={cards} />
+        <LimitsRing />
+        <CustomizeButton isSlim={!isOpen} />
+        <RailButton name="General context" wide="General context" label="General context: ~/.claude/CLAUDE.md, what Claude reads in every session" onClick={() => openDialog({ kind: "context" })}><BookText /></RailButton>
+        <AlertsMenu />
+        <RailButton label="Settings" onClick={() => openDialog({ kind: "setup" })}><Anim.Settings size={18} /></RailButton>
+        <RailButton name="Guide" label={<>Guide <span className="text-faint">?</span></>} onClick={() => openDialog({ kind: "help" })}><CircleHelp /></RailButton>
+        <RailButton name={railOpen.get() ? "Fold the rail" : "Open the rail"} label={railOpen.get() ? "Fold to icons" : "Show the names"} onClick={() => (limitsDetail.set(false), railOpen.set(!railOpen.get()))}>
+          {railOpen.get() ? <PanelLeftClose /> : <PanelLeftOpen />}
+        </RailButton>
+      </div>
+    </div>
+    </aside>
   )
 }
 

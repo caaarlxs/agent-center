@@ -3,12 +3,9 @@
 // the top bar with the view's name, the search and "Next up", the view, and
 // a session's panel sliding over them from the right.
 import { waitsForYou } from "@/features/jira/pipeline-board"
-import { LayoutGrid, Menu, PawPrint } from "lucide-react"
-import { CalendarLogo, GmailLogo } from "@/features/google/logos"
-import { persistedStore } from "@/lib/store"
+import { ArrowRight, ChevronDown, Columns3, FolderGit2, Inbox, LayoutGrid, List, PawPrint } from "lucide-react"
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { mailUnread } from "@/features/google/google"
 import { MotionConfig } from "motion/react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { yours } from "@/features/board/state"
@@ -40,8 +37,10 @@ import { useBoardKeys } from "@/features/keys/useBoardKeys"
 import { useHistoryWalk } from "./history-walk"
 import { openDialog } from "./open-dialog"
 import { type Update, isStale } from "./update"
-import { Sidebar } from "./Sidebar"
-import { VIEW_NAME, focusCard, repoFilter, sideOpen, useShownView, view, type View } from "./view-state"
+import { Sidebar, isSessionView } from "./Sidebar"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { repoDot } from "@/features/session/state"
+import { VIEW_NAME, focusCard, repoFilter, useShownView, view, type View } from "./view-state"
 import { Num } from "@/components/common/Num"
 import { Anim } from "@/components/icons/animated"
 import { Lightbox } from "@/components/common/Lightbox"
@@ -202,84 +201,103 @@ async function serverBack() {
   }
 }
 
-// The top bar (main.js:727-750): the view's name and the repo you filter by,
-// the search, and "Next up" with how many things wait for you.
-function TopBar({ waiting, onSearch }: { waiting: number; onSearch: () => void }) {
-  const shown = useShownView()
-  const hasData = useLive(l => !!l.snapshot)
-  const chosen = repoFilter.use()
-  const repoName = useLive(l => (chosen ? l.snapshot?.repos.find(r => r.root === chosen)?.name : undefined))
+// The top bar: what the open section has. Sessions: its views (Inbox,
+// Board, Canvas, Tiers; keys 1 to 4), the repo it shows, and the view's
+// tools; any other section: its name (its tools are in it). Always: the
+// search, Catch me up, Next up with how many things wait for you, the pets
+// and New session.
+const SESSION_TABS: { key: View; label: string; icon: ReactNode; keyHint: string }[] = [
+  { key: "inbox", label: "Inbox", icon: <Inbox className="size-[15px]" />, keyHint: "1" },
+  { key: "board", label: "Board", icon: <Columns3 className="size-[15px]" />, keyHint: "2" },
+  { key: "canvas", label: "Canvas", icon: <LayoutGrid className="size-[15px]" />, keyHint: "3" },
+  { key: "tiers", label: "Tiers", icon: <List className="size-[15px]" />, keyHint: "4" },
+]
+function SessionViews({ shown }: { shown: View }) {
+  const all = useLive(l => l.snapshot?.cards)
+  const asking = useMemo(() => yours(all ?? []).filter(c => c.column === "asking").length, [all])
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line bg-side pr-5 pl-2 max-[860px]:gap-2 max-[860px]:pr-3">
-      <Button variant="ghost" size="icon-sm" className="min-[861px]:hidden" onClick={() => sideOpen.set(!sideOpen.get())} title="Menu"><Menu /></Button>
-      <Tabs shown={shown} repoName={repoName} />
-      <button onClick={onSearch} title="Search all conversations (⌘K or /)"
-        className="ml-auto flex h-8 w-[min(340px,34vw)] cursor-text items-center gap-[7px] rounded-md border border-line-strong bg-surface px-2.5 text-left text-[13.5px] text-faint transition-[border-color,box-shadow] duration-[120ms] hover:border-brand focus-visible:border-brand focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none max-[860px]:w-auto max-[860px]:flex-1">
-        <Anim.Search size={15} />
-        <span className="min-w-0 flex-1 truncate">Search…</span>
-        <Kbd className="max-[1080px]:hidden">⌘K</Kbd>
-      </button>
-      {hasData && <ViewTools view={shown} />}
-      <Button variant="outline" className="gap-1.5" onClick={nextUp}
-        title={waiting ? `Open what waits for you next: ${waiting} (approvals, questions, then what is new) · F` : "Nothing waits for you · F"}>
-        Next up
-        {waiting > 0 && <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[9px] bg-ask px-[5px] text-[11px] font-bold text-surface tabular-nums"><Num value={waiting} /></span>}
-        <Kbd className="opacity-70">F</Kbd>
-      </Button>
-      <PetsButton />
-      <Button className="size-8 px-0 min-[861px]:hidden" onClick={() => openDialog({ kind: "new" })} title="New session (N)"><Anim.Plus size={15} /></Button>
-    </header>
+    <div role="tablist" aria-label="Views of your sessions" className="inline-flex shrink-0 rounded-lg border border-line-strong bg-surface p-0.5">
+      {SESSION_TABS.map(t => (
+        <button key={t.key} type="button" role="tab" aria-selected={shown === t.key} onClick={() => view.set(t.key)} title={`${t.label} (${t.keyHint})`}
+          className={cn("relative inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-[550] transition-colors duration-100",
+            shown === t.key ? "bg-text text-bg" : "text-text-muted hover:text-text", "max-[1000px]:px-2", t.key === "canvas" && "max-[860px]:hidden")}>
+          {t.icon}<span className="max-[1000px]:hidden">{t.label}</span>
+          {t.key === "inbox" && asking > 0 && <i className="absolute top-1 right-1 size-[7px] rounded-full bg-ask" aria-label={`${asking} asking you`} />}
+        </button>
+      ))}
+    </div>
   )
 }
 
-// The top bar's tabs, at its left, as a browser's: the board (the view you
-// were on, and the repo you filter by), Gmail and Calendar. The one open
-// joins the page below it.
-const lastBoardView = persistedStore<View>("lastBoardView", "inbox")
-const isGoogle = (v: View) => v === "mail" || v === "calendar"
-function Tabs({ shown, repoName }: { shown: View; repoName?: string }) {
-  const unread = mailUnread.use()
-  const last = lastBoardView.use()
-  useEffect(() => void (!isGoogle(shown) && lastBoardView.set(shown)), [shown])
-  const board = isGoogle(shown) ? last : shown
-  const tab = (isOn: boolean, onClick: () => void, title: string, children: ReactNode) => (
-    <button type="button" role="tab" aria-selected={isOn} onClick={onClick} title={title}
-      className={cn("group relative -mb-px flex h-[42px] max-w-[240px] min-w-0 items-center gap-2 rounded-t-[10px] border border-b-0 px-3.5 text-[13px] whitespace-nowrap transition-colors duration-100",
-        isOn ? "z-[1] border-line bg-background font-[650] text-text shadow-[0_-1px_2px_rgb(0_0_0/0.04)]" : "border-transparent font-medium text-text-muted hover:bg-hover hover:text-text",
-        "max-[860px]:px-2.5")}>
-      {/* What lies under the open tab: the bar's line, hidden there. */}
-      {isOn && <i aria-hidden className="absolute inset-x-0 -bottom-px h-px bg-background" />}
-      {children}
-    </button>
-  )
+// The repo the session views show: every one, or one (a dropdown; the views alone use it).
+function RepoPicker() {
+  const chosen = repoFilter.use()
+  const repos = useLive(l => l.snapshot?.repos) ?? []
+  const all = useLive(l => l.snapshot?.cards)
+  const openCount = useMemo(() => yours(all ?? []).filter(c => c.column !== "done").length, [all])
+  const repo = repos.find(r => r.root === chosen)
   return (
-    <nav role="tablist" aria-label="Board, Gmail and Calendar" className="flex min-w-0 items-end gap-1 self-end">
-      {tab(!isGoogle(shown), () => view.set(board), VIEW_NAME[board], (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" title={repo ? repo.root : "Show the sessions of one repo"}
+          className={cn("inline-flex h-8 max-w-[180px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] font-medium transition-colors max-[1080px]:max-w-[130px]", repo ? "border-brand/50 bg-brand-soft text-text" : "border-line-strong text-text-muted hover:text-text")}>
+          {repo ? <i className="size-[9px] shrink-0 rounded-[3px]" style={{ background: repoDot(repo.name) }} /> : <FolderGit2 className="size-[15px] shrink-0" />}
+          <span className="min-w-0 truncate">{repo ? repo.name : "All repos"}</span>
+          <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-[min(70vh,520px)] w-64 overflow-y-auto">
+        <DropdownMenuRadioGroup value={chosen ?? ""} onValueChange={v => repoFilter.set(v || null)}>
+          <DropdownMenuRadioItem value="">
+            <span className="flex w-full items-center gap-2"><i className="size-[9px] shrink-0 rounded-[3px] bg-[conic-gradient(hsl(20_70%_58%),hsl(140_50%_50%),hsl(220_70%_62%),hsl(300_50%_60%),hsl(20_70%_58%))]" />All repos<span className="ml-auto text-[11.5px] text-faint tabular-nums">{openCount}</span></span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {repos.map(r => (
+            <DropdownMenuRadioItem key={r.root} value={r.root} title={r.root}>
+              <span className="flex w-full min-w-0 items-center gap-2"><i className="size-[9px] shrink-0 rounded-[3px]" style={{ background: repoDot(r.name) }} /><span className="min-w-0 truncate">{r.name}</span><span className="ml-auto text-[11.5px] text-faint tabular-nums">{r.count || ""}</span></span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function TopBar({ waiting, onSearch }: { waiting: number; onSearch: () => void }) {
+  const shown = useShownView()
+  const hasData = useLive(l => !!l.snapshot)
+  const isSessions = isSessionView(shown)
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-side px-3 max-[860px]:gap-1.5 max-[860px]:px-2">
+      {isSessions ? (
         <>
-          <LayoutGrid className="size-4 shrink-0 text-brand" />
-          <span className="truncate">{VIEW_NAME[board]}</span>
-          {repoName && !isGoogle(shown) && (
-            <span role="button" tabIndex={0} className="inline-flex items-center gap-1 truncate text-[12.5px] font-medium text-text-muted hover:text-text" onClick={e => (e.stopPropagation(), repoFilter.set(null))}
-              title="You only see this repo. Click to see all">
-              <span className="text-faint">/</span>{repoName}<Anim.X size={11} className="opacity-55" />
-            </span>
-          )}
+          <SessionViews shown={shown} />
+          <RepoPicker />
         </>
-      ))}
-      {tab(shown === "mail", () => view.set("mail"), "Gmail (8)", (
-        <>
-          <GmailLogo className="h-[13px] w-[17px] shrink-0" />
-          <span className="max-[1080px]:hidden">Gmail</span>
-          {unread > 0 && <span className="inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-[9px] bg-[#ea4335] px-1 text-[10.5px] font-bold text-white tabular-nums">{unread > 99 ? "99+" : unread}</span>}
-        </>
-      ))}
-      {tab(shown === "calendar", () => view.set("calendar"), "Calendar (9)", (
-        <>
-          <CalendarLogo className="size-[17px] shrink-0" />
-          <span className="max-[1080px]:hidden">Calendar</span>
-        </>
-      ))}
-    </nav>
+      ) : <b className="truncate px-1 text-[15px] font-[650] tracking-[-0.01em]">{VIEW_NAME[shown]}</b>}
+      {hasData && isSessions && <ViewTools view={shown} />}
+      {/* The search takes what room is left, up to 300px, on the right; an icon when there is little. */}
+      <span className="min-w-1 flex-1" />
+      <button onClick={onSearch} title="Search all conversations (⌘K or /)"
+        className="flex h-8 w-[300px] min-w-[150px] shrink cursor-text items-center gap-[7px] rounded-md border border-line-strong bg-surface px-2.5 text-left text-[13.5px] text-faint transition-[border-color,box-shadow] duration-[120ms] hover:border-brand focus-visible:border-brand focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none max-[1180px]:w-8 max-[1180px]:min-w-8 max-[1180px]:shrink-0 max-[1180px]:justify-center max-[1180px]:px-0">
+        <Anim.Search size={15} />
+        <span className="min-w-0 flex-1 truncate max-[1180px]:hidden">Search…</span>
+        <Kbd className="max-[1360px]:hidden">⌘K</Kbd>
+      </button>
+      <Button variant="outline" className="shrink-0 gap-1.5 max-[1280px]:size-8 max-[1280px]:px-0" onClick={() => openDialog({ kind: "digest" })} title="Catch me up: what your sessions did since you last looked (D)">
+        <Anim.Sun size={15} /><span className="max-[1280px]:hidden">Catch me up</span>
+      </Button>
+      <Button variant="outline" className="shrink-0 gap-1.5 max-[860px]:px-2" onClick={nextUp}
+        title={waiting ? `Open what waits for you next: ${waiting} (approvals, questions, then what is new) · F` : "Nothing waits for you · F"}>
+        <span className="max-[860px]:hidden">Next up</span><ArrowRight className="hidden size-4 max-[860px]:block" />
+        {waiting > 0 && <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[9px] bg-ask px-[5px] text-[11px] font-bold text-surface tabular-nums"><Num value={waiting} /></span>}
+        <Kbd className="opacity-70 max-[1080px]:hidden">F</Kbd>
+      </Button>
+      <PetsButton />
+      <Button className="shrink-0 gap-1.5 max-[1080px]:size-8 max-[1080px]:px-0" onClick={() => openDialog({ kind: "new" })} title="New session (N)">
+        <Anim.Plus size={15} /><span className="max-[1080px]:hidden">New</span><Kbd className="border-white/25 bg-white/15 text-current max-[1280px]:hidden">N</Kbd>
+      </Button>
+    </header>
   )
 }
 

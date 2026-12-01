@@ -3,7 +3,7 @@
 // tier list (rows by importance, then Paused and Close). A click, or Enter on
 // a focused card or row, opens the conversation; cards drag between columns
 // and rows. Each view's own tools sit at the top: Columns / By repo, Done.
-import { ChevronDown, ChevronRight, Pause, Star } from "lucide-react"
+import { ChevronDown, ChevronRight, Pause, SquareDashed, Star, StickyNote } from "lucide-react"
 import { type CSSProperties, type ReactNode, useState } from "react"
 import type { Card } from "@/lib/api-types"
 import { useLive } from "@/lib/live"
@@ -406,9 +406,9 @@ export function ViewTools({ view }: { view: View }) {
     return (
       <>
         <button className={toolBtn(isDrawing)} aria-pressed={isDrawing} title="Draw a named zone on the canvas to group cards (Esc cancels)"
-          onClick={() => drawingZone.set(!isDrawing)}><Anim.Plus size={14} /><span className="max-[1080px]:hidden">Zone</span></button>
+          onClick={() => drawingZone.set(!isDrawing)}><SquareDashed className="size-3.5" /><span className="max-[1080px]:hidden">Zone</span></button>
         <button className={toolBtn()} title="Add a note (or double-click the empty canvas)" onClick={() => noteAsked.set(noteAsked.get() + 1)}>
-          <Anim.Plus size={14} /><span className="max-[1080px]:hidden">Note</span></button>
+          <StickyNote className="size-3.5" /><span className="max-[1080px]:hidden">Note</span></button>
       </>
     )
   return (

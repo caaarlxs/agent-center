@@ -1,4 +1,4 @@
-// "Customize Agent Center" in the sidebar: opens the session you change
+// "Customize Agent Center" in the rail (a wrench, and its name when the rail is open): opens the session you change
 // Agent Center from (a right-click on a card picks it, "Use to customize
 // Agent Center"). With none picked (or the one picked archived), it offers
 // your latest sessions to pick from, or a new session. It lights up as its
@@ -26,8 +26,10 @@ const CALL_TEXT = { asks: "It asks you something", unread: "An answer you have n
 export function CustomizeButton({ isSlim }: { isSlim: boolean }) {
   const cards = useLive(l => l.snapshot?.cards)
   const chosen = cards?.find(c => c.isCustomize)
-  const look = cn("h-[34px] w-full justify-start gap-2", isSlim && "justify-center gap-0 px-0")
-  const label = !isSlim && "Customize Agent Center"
+  // In the rail: an icon like the others there; it glows as its card would.
+  const look = cn("rounded-[10px] border-transparent bg-transparent text-text-muted shadow-none hover:bg-hover hover:text-text [&_svg]:size-[18px]!",
+    isSlim ? "size-10 justify-center gap-0 px-0" : "h-9 w-full justify-start gap-2.5 px-2.5 text-[13px] font-medium")
+  const label = !isSlim && <span className="min-w-0 flex-1 truncate text-left">Customize</span>
   if (chosen) {
     const kind = callOf(chosen)
     const isAsking = kind === "asks"
@@ -35,7 +37,7 @@ export function CustomizeButton({ isSlim }: { isSlim: boolean }) {
     const call = kind && CALL_TEXT[kind]
     return (
       // data-id: a right-click here offers to stop customizing from it (its card is off the views).
-      <Button variant="outline" data-id={chosen.id} onClick={() => openSession(chosen.id)}
+      <Button variant="ghost" data-id={chosen.id} onClick={() => openSession(chosen.id)} aria-label="Customize Agent Center"
         className={cn(look, "relative",
           isAsking && "border-ask bg-ask-soft shadow-[0_0_14px_color-mix(in_srgb,var(--ask)_35%,transparent)]",
           isUnread && "border-review bg-review-soft shadow-[0_0_14px_color-mix(in_srgb,var(--review)_35%,transparent)]")}
@@ -50,7 +52,7 @@ export function CustomizeButton({ isSlim }: { isSlim: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className={cn(look, "border-dashed text-text-muted")} title="Pick the session you customize Agent Center from">
+        <Button variant="ghost" aria-label="Customize Agent Center" className={look} title="Customize Agent Center: pick the session you change it from">
           <Wrench className="size-3.5" />{label}
         </Button>
       </DropdownMenuTrigger>
