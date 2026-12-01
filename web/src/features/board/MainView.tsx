@@ -35,6 +35,9 @@ export function useShownView(): View {
 const Tickets = lazyView(() => import("@/features/jira/Tickets").then(m => m.Tickets))
 const PipelineView = lazyView(() => import("@/features/jira/PipelineView").then(m => m.PipelineView))
 
+// SSH Center: xterm.js loads the first time it shows.
+const SshCenter = lazyView(() => import("@/features/ssh/SshCenter").then(m => m.SshCenter))
+
 // React Flow and the canvas load the first time the canvas shows.
 const Canvas = lazyView(() => import("@/features/canvas/Canvas").then(m => m.Canvas))
 
@@ -42,7 +45,7 @@ const Canvas = lazyView(() => import("@/features/canvas/Canvas").then(m => m.Can
 // its shader loads only then, and nothing stands in for it meanwhile.
 const DotField = lazy(() => import("@/features/canvas/Backdrop").then(m => ({ default: m.Backdrop })))
 
-export const VIEW_TITLE: Record<View, string> = { inbox: "Inbox", board: "Board", canvas: "Canvas", tiers: "Tiers", tickets: "Tickets", pipeline: "Pipeline" }
+export const VIEW_TITLE: Record<View, string> = { inbox: "Inbox", board: "Board", canvas: "Canvas", tiers: "Tiers", tickets: "Tickets", pipeline: "Pipeline", ssh: "SSH Center" }
 
 export function MainView() {
   const view = useShownView()
@@ -56,6 +59,7 @@ export function MainView() {
   // The canvas runs its own (Canvas.tsx), once React Flow has drawn.
   useFlip(root, scope, whereTo, view !== "canvas")
   if (view === "canvas" && hasData) return <Canvas />
+  if (view === "ssh") return <SshCenter />
   return (
     <div ref={root} className={cn("absolute inset-0 flex flex-col", isDragging && "is-dragging")}>
       {hasField && <Suspense fallback={null}><DotField /></Suspense>}

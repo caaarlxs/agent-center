@@ -20,6 +20,8 @@
     "@shikijs/monaco": "4.5.0",
     "@streamdown/cjk": "^1.0.4",
     "@tailwindcss/vite": "^4.3.3",
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0",
     "@xyflow/react": "^12.12.0",
     "@yogesharc/thinking-orbs": "0.1.2",
     "ai": "^7.0.153",

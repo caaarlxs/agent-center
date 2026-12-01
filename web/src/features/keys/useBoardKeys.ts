@@ -22,7 +22,7 @@ import { startRename } from "@/features/session/SessionPanel"
 // Enter keeps its own job on these (press, pick, tick, unfold): it opens the
 // selected conversation only from elsewhere.
 const ENTER_KEEPS = "button, a[href], summary, [role=button], [role=option], [role=radio], [role=checkbox], [role=tab], [role=menuitem], [role=menuitemradio]"
-const VIEWS = { "1": "inbox", "2": "board", "3": "canvas", "4": "tiers", "5": "tickets", "6": "pipeline" } as const
+const VIEWS = { "1": "inbox", "2": "board", "3": "canvas", "4": "tiers", "5": "tickets", "6": "pipeline", "7": "ssh" } as const
 
 // A card on screen: brought into view, and focused when the focus was on a card.
 function reveal(id: string) {
@@ -54,6 +54,7 @@ export function useBoardKeys({ nextUp, toggleSearch, openSearch, isSearching }: 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { cards, order, view, nextUp, toggleSearch, openSearch, isSearching } = latest.current
+      if ((e.target as Element).closest?.(".xterm")) return // SSH Center's terminal: every key goes to ssh
       const typing = isTyping(e.target)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") return void (e.preventDefault(), toggleSearch())
       if (isSearching || helpOpen.get() || document.querySelector("[role=dialog]")) return // a dialog handles its own keys
