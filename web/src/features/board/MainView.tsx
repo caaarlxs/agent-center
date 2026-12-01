@@ -38,6 +38,8 @@ const PipelineView = lazyView(() => import("@/features/jira/PipelineView").then(
 
 // SSH Center: xterm.js loads the first time it shows.
 const SshCenter = lazyView(() => import("@/features/ssh/SshCenter").then(m => m.SshCenter))
+// SQL: Monaco and the grid load the first time it shows.
+const SqlView = lazyView(() => import("@/features/sql/SqlView").then(m => m.SqlView))
 
 // Mail and Calendar (Google): they load the first time they show.
 const MailView = lazyView(() => import("@/features/google/MailView").then(m => m.MailView))
@@ -50,7 +52,7 @@ const Canvas = lazyView(() => import("@/features/canvas/Canvas").then(m => m.Can
 // its shader loads only then, and nothing stands in for it meanwhile.
 const DotField = lazy(() => import("@/features/canvas/Backdrop").then(m => ({ default: m.Backdrop })))
 
-export const VIEW_TITLE: Record<View, string> = { inbox: "Inbox", board: "Board", canvas: "Canvas", tiers: "Tiers", tickets: "Tickets", pipeline: "Pipeline", ssh: "SSH Center", mail: "Mail", calendar: "Calendar" }
+export const VIEW_TITLE: Record<View, string> = { inbox: "Inbox", board: "Board", canvas: "Canvas", tiers: "Tiers", tickets: "Tickets", pipeline: "Pipeline", ssh: "SSH Center", mail: "Mail", calendar: "Calendar", sql: "SQL" }
 
 export function MainView() {
   const view = useShownView()
@@ -65,6 +67,7 @@ export function MainView() {
   useFlip(root, scope, whereTo, view !== "canvas")
   if (view === "canvas" && hasData) return <Canvas />
   if (view === "ssh") return <SshCenter />
+  if (view === "sql") return <SqlView />
   if (view === "mail") return <GoogleGate what="mail"><MailView /></GoogleGate>
   if (view === "calendar") return <GoogleGate what="calendar"><CalendarView /></GoogleGate>
   return (

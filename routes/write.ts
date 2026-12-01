@@ -8,6 +8,7 @@ import { chooseIcon, isIcon } from "../lib/app-icon"
 import { choosePet, gainXp, openPack } from "../lib/pets"
 import { act, isUdid } from "../lib/simulator"
 import { favorites as sshFavorites, removeFavorite, saveFavorite } from "../lib/ssh"
+import { cancelQuery as cancelSqlQuery, deleteConnection as deleteSqlConnection, runQuery as runSqlQuery, saveConnection as saveSqlConnection, testConnection as testSqlConnection } from "../lib/sql"
 import { actOnThread, createEvent, deleteEvent, disconnectGoogle, respond as respondToEvent, send as sendMail, setupGoogle } from "../lib/google"
 import { stat } from "node:fs/promises"
 import { applyAction, isTaskId, setNotes, setSuggestion, setTiers, setZones } from "../lib/board"
@@ -277,6 +278,21 @@ export async function handleWrite(path: string, body: Record<string, unknown>): 
       return failed ? json({ error: failed }, 400) : json({ ok: true })
     }
     // Pets: a pack opened, the pet that walks the board (null: none).
+    // The SQL client (lib/sql.ts): a connection kept, deleted or tried; a query run or cancelled.
+    case "/api/sql/save":
+    case "/api/sql/delete":
+    case "/api/sql/test":
+    case "/api/sql/query":
+    case "/api/sql/cancel":
+      try {
+        if (path === "/api/sql/save") return json({ connection: await saveSqlConnection(body.connection, body.password) })
+        if (path === "/api/sql/delete") return json((await deleteSqlConnection(body.id), { ok: true }))
+        if (path === "/api/sql/test") return json(await testSqlConnection(body.connection, body.password))
+        if (path === "/api/sql/query") return json(await runSqlQuery(body.id, body.text))
+        return json({ cancelled: await cancelSqlQuery(body.id) })
+      } catch (err) {
+        return json({ error: errorMessage(err) }, 400)
+      }
     // Google (lib/google.ts): each one only when you press its button.
     case "/api/google/setup":
     case "/api/google/disconnect":

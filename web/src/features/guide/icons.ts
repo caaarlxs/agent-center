@@ -2,7 +2,7 @@
 // section's and a feature's. One not here fails the guide's test.
 import type { LucideIcon } from "lucide-react"
 import {
-  Activity, BellRing, CalendarDays, BookText, Bot, CircleArrowRight, CircleCheck, Clock, Code, Columns3, Command, CopyX,
+  Activity, BellRing, CalendarDays, BookText, Bot, CircleArrowRight, CircleCheck, Clock, Code, Columns3, Command, CopyX, Database,
   Download, Eye, FastForward, FileDiff, FileText, FlaskConical, Folder, Frame, Gauge, GitCommitHorizontal, GitFork,
   GitPullRequest, Globe, Hammer, HeartPulse, Inbox, Kanban, Keyboard, LayoutGrid, Lightbulb, Link, ListChecks,
   ListTodo, ListTree, Lock, LogOut, Map as MapIcon, MessageCircleQuestion, MessageSquare, MessagesSquare, MousePointerClick, Move,
@@ -24,6 +24,7 @@ export const ICONS: Record<string, LucideIcon | undefined> = {
   "columns-3": Columns3,
   "command": Command,
   "copy-x": CopyX,
+  "database": Database,
   "download": Download,
   "eye": Eye,
   "fast-forward": FastForward,

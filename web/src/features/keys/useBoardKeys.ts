@@ -22,7 +22,7 @@ import { startRename } from "@/features/session/SessionPanel"
 // Enter keeps its own job on these (press, pick, tick, unfold): it opens the
 // selected conversation only from elsewhere.
 const ENTER_KEEPS = "button, a[href], summary, [role=button], [role=option], [role=radio], [role=checkbox], [role=tab], [role=menuitem], [role=menuitemradio]"
-const VIEWS = { "1": "inbox", "2": "board", "3": "canvas", "4": "tiers", "5": "tickets", "6": "pipeline", "7": "ssh", "8": "mail", "9": "calendar" } as const
+const VIEWS = { "1": "inbox", "2": "board", "3": "canvas", "4": "tiers", "5": "tickets", "6": "pipeline", "7": "ssh", "8": "mail", "9": "calendar", "0": "sql" } as const
 
 // A card on screen: brought into view, and focused when the focus was on a card.
 function reveal(id: string) {
@@ -125,7 +125,7 @@ export function useBoardKeys({ nextUp, toggleSearch, openSearch, isSearching }: 
         case "c": if (card) menu.set(m?.kind === "color" ? null : { kind: "color", id: card.id }); return
         case "z": undoLast(); return
         case "g": return groupBy.set(groupBy.get() === "repo" ? "none" : "repo")
-        case "1": case "2": case "3": case "4": case "7": case "8": case "9": return setView(VIEWS[e.key])
+        case "1": case "2": case "3": case "4": case "7": case "8": case "9": case "0": return setView(VIEWS[e.key])
         case "[": case "]": {
           // On the tier list: the selected card one row up ([) or down (]).
           if (!card || view !== "tiers") return

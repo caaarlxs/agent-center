@@ -8,8 +8,8 @@
 import { appIcon } from "@/lib/app-icon"
 import { jiraSetup, loadJira } from "@/features/jira/jira"
 import { mailUnread, watchGoogle } from "@/features/google/google"
-import { BellOff, BookText, CalendarDays, CircleHelp, Mail, PanelLeftClose, PanelLeftOpen, Paperclip, TerminalSquare, Ticket, Volume2, VolumeX, Workflow } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { BellOff, BookText, CalendarDays, Database, CircleHelp, Mail, PanelLeftClose, PanelLeftOpen, Paperclip, TerminalSquare, Ticket, Volume2, VolumeX, Workflow } from "lucide-react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { yours } from "@/features/board/state"
 import { toast } from "@/lib/notify"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -19,7 +19,7 @@ import { post } from "@/lib/api"
 import { bytesText, memText, MEMORY_DETAIL, MEMORY_LISTED, MEMORY_WARN } from "@/lib/format"
 import { useLive } from "@/lib/live"
 import { useNow } from "@/lib/now"
-import { createStore, persistedStore } from "@/lib/store"
+import { persistedStore } from "@/lib/store"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { cn } from "@/lib/utils"
 import { notify, sound, speech, toggleNotify, toggleSound, toggleSpeech } from "@/features/alerts/prefs"
@@ -44,9 +44,10 @@ export const railOpen = persistedStore("railOpen", false)
 const RAIL_W = "56px"
 const OPEN_W = "216px"
 const widthOf = (isOpen: boolean) => (isOpen ? OPEN_W : RAIL_W)
-// The limits' detail, open in the rail: the rail widens over the page for it
-// (its place in the layout stays), with names, and folds back when it closes.
-const limitsDetail = createStore(false)
+// The limits' detail, open in the rail: the rail widens for it (the page
+// makes room), with names, and folds back when the ring is clicked again.
+// Kept in this browser: open, it stays open after a reload.
+const limitsDetail = persistedStore("limitsDetail", false)
 const DETAIL_W = "300px"
 // Both hooks always, in the same order: an `||` would skip the second one when the first is true.
 const useWide = () => {
@@ -282,22 +283,12 @@ export function Sidebar() {
   const go = (v: View) => () => view.set(v)
   const isOpen = useWide()
   const isDetail = limitsDetail.use()
-  const width = widthOf(railOpen.use()) // its place in the layout; the detail widens it over the page
+  const isRailOpen = railOpen.use()
+  const width = isDetail ? DETAIL_W : widthOf(isRailOpen) // the page makes room for it as it widens
   useEffect(() => document.documentElement.style.setProperty("--side-w", width), [width])
-  // The detail closes on a click outside the rail, or Esc.
-  const panel = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!isDetail) return
-    const onDown = (e: PointerEvent) => !panel.current?.contains(e.target as Node) && limitsDetail.set(false)
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && limitsDetail.set(false)
-    addEventListener("pointerdown", onDown, true)
-    addEventListener("keydown", onKey)
-    return () => (removeEventListener("pointerdown", onDown, true), removeEventListener("keydown", onKey))
-  }, [isDetail])
   return (
-    <aside data-sidebar className="relative z-40 h-full shrink-0" style={{ width }}>
-    <div ref={panel} className={cn("absolute inset-y-0 left-0 flex flex-col gap-1 overflow-x-hidden border-r border-line bg-side py-3 transition-[width,box-shadow] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)]", isOpen ? "items-stretch px-2.5" : "items-center", isDetail && "shadow-pop")}
-      style={{ width: isDetail ? DETAIL_W : width }}>
+    <aside data-sidebar className="relative h-full shrink-0 transition-[width] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)]" style={{ width }}>
+    <div className={cn("absolute inset-y-0 left-0 flex w-full flex-col gap-1 overflow-x-hidden border-r border-line bg-side py-3", isOpen ? "items-stretch px-2.5" : "items-center")}>
       <div className={cn("mb-2 flex h-10 items-center gap-2.5", isOpen ? "px-2.5" : "justify-center")} title={isConnected ? `Agent Center · live${version ? ` · ${version.commit}` : ""}` : "Agent Center · reconnecting…"}>
         <span className="relative shrink-0"><BrandMark /><i className={cn("absolute -right-1 -bottom-1 size-[7px] rounded-full ring-2 ring-side", isConnected ? "bg-work" : "bg-faint")} /></span>
         {isOpen && <b className="truncate text-sm font-[650] tracking-[-0.01em]">Agent Center</b>}
@@ -317,6 +308,7 @@ export function Sidebar() {
         <RailButton name="Mail" label={<>Mail <span className="text-faint">8</span></>} isOn={shown === "mail"} onClick={go("mail")} badge={mailCount > 0 ? <Badge tone="new">{count(mailCount)}</Badge> : undefined}><Mail /></RailButton>
         <RailButton name="Calendar" label={<>Calendar <span className="text-faint">9</span></>} isOn={shown === "calendar"} onClick={go("calendar")}><CalendarDays /></RailButton>
         <RailButton name="SSH Center" label={<>SSH Center <span className="text-faint">7</span></>} isOn={shown === "ssh"} onClick={go("ssh")}><TerminalSquare /></RailButton>
+        <RailButton name="SQL" label={<>SQL <span className="text-faint">0</span></>} isOn={shown === "sql"} onClick={go("sql")}><Database /></RailButton>
       </nav>
       <span className="flex-1" />
       <div className={cn("flex flex-col gap-1", isOpen ? "items-stretch" : "items-center")}>
@@ -327,8 +319,8 @@ export function Sidebar() {
         <AlertsMenu />
         <RailButton label="Settings" onClick={() => openDialog({ kind: "setup" })}><Anim.Settings size={18} /></RailButton>
         <RailButton name="Guide" label={<>Guide <span className="text-faint">?</span></>} onClick={() => openDialog({ kind: "help" })}><CircleHelp /></RailButton>
-        <RailButton name={railOpen.get() ? "Fold the rail" : "Open the rail"} label={railOpen.get() ? "Fold to icons" : "Show the names"} onClick={() => (limitsDetail.set(false), railOpen.set(!railOpen.get()))}>
-          {railOpen.get() ? <PanelLeftClose /> : <PanelLeftOpen />}
+        <RailButton name={isRailOpen ? "Fold the rail" : "Open the rail"} label={isRailOpen ? "Fold to icons" : "Show the names"} onClick={() => (limitsDetail.set(false), railOpen.set(!isRailOpen))}>
+          {isRailOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
         </RailButton>
       </div>
     </div>
