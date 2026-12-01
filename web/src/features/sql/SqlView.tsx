@@ -70,7 +70,7 @@ function SchemaSide({ list, open, onNew, onEdit }: { list: Connection[]; open: C
     if (!openConn) return
     setLoading(true)
     setError(null)
-    loadSchema(openConn, isFresh).then(s => ((schemaNow = s), setSchemas(s), setOpened(o => (o.size > 1 ? o : new Set([...o, ...s.map(x => x.name)])))), (err: Error) => setError(err.message)).finally(() => setLoading(false))
+    loadSchema(openConn, isFresh).then(s => ((schemaNow = s), setSchemas(s)), (err: Error) => setError(err.message)).finally(() => setLoading(false))
   }
   useEffect(() => {
     setSchemas(null)
