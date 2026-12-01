@@ -37,7 +37,7 @@ export const DESKTOP_LOG = join(HOME, "Library", "Logs", "Claude", "main.log")
 // CLI, in tmux sessions of its own: lib/terminal.ts).
 // terminalApp: the app that shows a session the board opens in terminal mode:
 // "Terminal" (the default) or "iTerm".
-export type Settings = { sessions?: "desktop" | "terminal"; terminalApp?: "Terminal" | "iTerm"; voiceLanguage?: string; organizer?: boolean; runCommands?: boolean; appIcon?: string; jira?: { site: string; email: string; projects: string[] }; google?: { clientId: string; email?: string } }
+export type Settings = { sessions?: "desktop" | "terminal"; terminalApp?: "Terminal" | "iTerm"; voiceLanguage?: string; organizer?: boolean; runCommands?: boolean; appIcon?: string; jira?: { site: string; email: string; projects: string[] }; google?: { clientId: string; email?: string; scopes?: string[] } }
 function readSettings(): Settings {
   try {
     return JSON.parse(readFileSync(SETTINGS_PATH, "utf8"))

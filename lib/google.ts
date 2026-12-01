@@ -7,9 +7,13 @@
 //
 // It reads your mail and calendar, and acts only when you press a button on
 // the board: archive, mark read, move to the trash, reply or write, answer an
-// invitation, create or delete an event.
+// invitation, create or delete an event. To invite people it reads your
+// company's directory and the contacts Google keeps of who you write to, and
+// when they are free (never what their events are). A connection made before
+// those were asked for keeps working without them, until you connect again.
 
 import { PORT, settings } from "./config"
+import { type Person, peopleFromEvents, rankPeople } from "./people"
 import { exec } from "./proc"
 import { saveSettings } from "./setup"
 
@@ -21,7 +25,12 @@ const SCOPES = [
   "email",
   "https://www.googleapis.com/auth/gmail.modify", // read, label, archive, trash, send
   "https://www.googleapis.com/auth/calendar.events", // read, answer, create, delete events
+  "https://www.googleapis.com/auth/calendar.events.freebusy", // when the people you invite are free
+  "https://www.googleapis.com/auth/directory.readonly", // your company's people, to invite them by name
+  "https://www.googleapis.com/auth/contacts.other.readonly", // the people you write to
 ]
+const PEOPLE_SCOPES = ["https://www.googleapis.com/auth/directory.readonly", "https://www.googleapis.com/auth/contacts.other.readonly"]
+const BUSY_SCOPE = "https://www.googleapis.com/auth/calendar.events.freebusy"
 
 // ---------- the keychain ----------
 
@@ -39,13 +48,17 @@ const forget = (account: string) => exec(["security", "delete-generic-password",
 
 // ---------- the connection ----------
 
-export type GoogleState = { configured: boolean; connected: boolean; email: string | null; clientId: string | null; redirect: string }
+// can: what the access Google gave allows beyond mail and calendar (an older connection: nothing more).
+export type GoogleState = { configured: boolean; connected: boolean; email: string | null; clientId: string | null; redirect: string; can: { people: boolean; busy: boolean } }
+const granted = () => settings.google?.scopes ?? []
+const canPeople = () => PEOPLE_SCOPES.some(s => granted().includes(s))
+const canBusy = () => granted().includes(BUSY_SCOPE)
 
 let connected: boolean | null = null
 export async function googleState(): Promise<GoogleState> {
   const g = settings.google
   if (connected === null) connected = !!(g && (await secretOf("refresh")))
-  return { configured: !!g?.clientId, connected: !!g?.clientId && connected, email: g?.email ?? null, clientId: g?.clientId ?? null, redirect: REDIRECT }
+  return { configured: !!g?.clientId, connected: !!g?.clientId && connected, email: g?.email ?? null, clientId: g?.clientId ?? null, redirect: REDIRECT, can: { people: canPeople(), busy: canBusy() } }
 }
 
 /** Keeps the OAuth client: its id in the settings, its secret in the keychain. */
@@ -112,7 +125,7 @@ async function tokenCall(body: Record<string, string>) {
   })
   const json: any = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(json.error_description || json.error || `Google answered ${res.status}`)
-  return json as { access_token: string; expires_in: number; refresh_token?: string; id_token?: string }
+  return json as { access_token: string; expires_in: number; refresh_token?: string; id_token?: string; scope?: string }
 }
 
 /** Google's answer to the sign-in: the code is changed for tokens, kept. */
@@ -133,7 +146,9 @@ export async function finishAuth(url: URL) {
   try {
     email = JSON.parse(Buffer.from(t.id_token!.split(".")[1]!, "base64url").toString("utf8")).email
   } catch {}
-  await saveSettings({ google: { clientId: settings.google!.clientId, email } })
+  await saveSettings({ google: { clientId: settings.google!.clientId, email, scopes: t.scope?.split(" ").filter(Boolean) } })
+  known = null
+  company = null
 }
 
 let access: { token: string; until: number } | null = null
@@ -144,6 +159,9 @@ async function accessToken() {
   try {
     const t = await tokenCall({ grant_type: "refresh_token", refresh_token: refresh })
     access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 }
+    // What this access allows, as Google says it now (kept for the page: GoogleState.can).
+    const scopes = t.scope?.split(" ").filter(Boolean)
+    if (scopes && settings.google && scopes.slice().sort().join() !== granted().slice().sort().join()) await saveSettings({ google: { ...settings.google, scopes } })
     return access.token
   } catch (err) {
     if (/invalid_grant|expired|revoked/i.test(String(err))) {
@@ -477,4 +495,102 @@ export async function createEvent(input: { title?: unknown; start?: unknown; end
 export async function deleteEvent(id: unknown) {
   if (!isEventId(id)) throw new Error("not an event")
   await api(`${CAL}/events/${id}?sendUpdates=all`, { method: "DELETE" })
+}
+
+// ---------- people to invite, and when they are free ----------
+
+const PEOPLE = "https://people.googleapis.com/v1"
+const KNOWN_MS = 60 * 60_000
+let known: { at: number; people: Person[] } | null = null
+let isOtherWarm = false
+
+// The people of your calendar, these six months and the next two (a page of 250 events at a time, five at most).
+async function knownPeople(): Promise<Person[]> {
+  if (known && Date.now() - known.at < KNOWN_MS) return known.people
+  const met: { attendees: { email: string; name: string; isSelf?: boolean }[]; organizerEmail?: string }[] = []
+  const params = new URLSearchParams({ timeMin: new Date(Date.now() - 183 * 86_400_000).toISOString(), timeMax: new Date(Date.now() + 61 * 86_400_000).toISOString(), singleEvents: "true", maxResults: "250", fields: "nextPageToken,items(attendees(email,displayName,self),organizer(email,self))" })
+  for (let page = 0; page < 5; page++) {
+    const r = await api(`${CAL}/events?${params}`)
+    for (const e of r.items ?? []) met.push({ attendees: (e.attendees ?? []).map((a: any) => ({ email: a.email ?? "", name: a.displayName ?? "", isSelf: !!a.self })), organizerEmail: e.organizer?.self ? undefined : e.organizer?.email })
+    if (!r.nextPageToken) break
+    params.set("pageToken", r.nextPageToken)
+  }
+  known = { at: Date.now(), people: peopleFromEvents(met, settings.google?.email ?? "") }
+  return known.people
+}
+
+const personOf = (p: any, source: Person["source"]): Person | null => {
+  const email = p?.emailAddresses?.[0]?.value
+  if (!email) return null
+  const photo = p.photos?.find((x: any) => !x.default)?.url ?? null
+  return { email, name: p.names?.[0]?.displayName ?? "", photo, source, seen: 0 }
+}
+
+// Your company's directory, whole (a page of 1000 at a time, five at most),
+// read once an hour: every coworker with their name and photo, matched here
+// as you type (no call per key), and the names of the people you meet.
+let company: { at: number; people: Person[] } | null = null
+async function directory(): Promise<Person[]> {
+  if (company && Date.now() - company.at < KNOWN_MS) return company.people
+  const all: Person[] = []
+  const params = new URLSearchParams({ readMask: "names,emailAddresses,photos", pageSize: "1000" })
+  params.append("sources", "DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE")
+  for (let page = 0; page < 5; page++) {
+    const r = await api(`${PEOPLE}/people:listDirectoryPeople?${params}`)
+    for (const p of r.people ?? []) {
+      const person = personOf(p, "directory")
+      if (person) all.push(person)
+    }
+    if (!r.nextPageToken) break
+    params.set("pageToken", r.nextPageToken)
+  }
+  company = { at: Date.now(), people: all }
+  return all
+}
+
+async function otherContacts(q: string) {
+  // Google asks for one search with nothing typed first, to warm its cache up.
+  if (!isOtherWarm) await api(`${PEOPLE}/otherContacts:search?query=&readMask=names,emailAddresses`).catch(() => {})
+  isOtherWarm = true
+  const r = await api(`${PEOPLE}/otherContacts:search?${new URLSearchParams({ query: q, readMask: "names,emailAddresses,photos", pageSize: "10" })}`)
+  return (r.results ?? []).map((x: any) => personOf(x.person, "contact")).filter(Boolean) as Person[]
+}
+
+// What stands in the way of searching the directory, said once in the list: the API off, or the access to give.
+const blockerOf = (err: unknown) => {
+  const text = err instanceof Error ? err.message : String(err)
+  if (/has not been used|is disabled|SERVICE_DISABLED/i.test(text))
+    return { why: "api-off", link: text.match(/https:\/\/console\.developers\.google\.com\/\S+/)?.[0]?.replace(/[.,)]+$/, "") ?? "https://console.cloud.google.com/apis/library/people.googleapis.com" }
+  return { why: "failed", link: null }
+}
+
+/** The people to invite for what is typed: your calendar's, your directory's and your contacts', ranked. */
+export async function people(q: unknown) {
+  const text = String(q ?? "").slice(0, 80)
+  const lists: Person[][] = [await knownPeople().catch(() => [])]
+  let blocked: { why: string; link: string | null } | null = canPeople() ? null : { why: "access", link: null }
+  if (canPeople()) {
+    // The directory always (it names the people you meet); the people you write to, for what is typed.
+    const [dir, other] = await Promise.allSettled([directory(), text.trim() ? otherContacts(text) : Promise.resolve([])])
+    for (const r of [dir, other]) {
+      if (r.status === "fulfilled") lists.push(r.value)
+      else blocked ??= blockerOf(r.reason)
+    }
+  }
+  return { people: rankPeople(text, lists, settings.google?.email ?? ""), blocked }
+}
+
+const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
+
+/** When each person (you too) is busy between `from` and `to`; a calendar Google does not show you comes with why. */
+export async function busy(emails: unknown, from: string, to: string) {
+  if (!canBusy()) throw new Error("Connect Google again in Settings to see when people are free")
+  const list = [...new Set(String(emails ?? "").split(",").map(e => e.trim().toLowerCase()).filter(e => EMAIL.test(e)))].slice(0, 20)
+  if (isNaN(Date.parse(from)) || isNaN(Date.parse(to))) throw new Error("from and to are dates")
+  const me = settings.google?.email?.toLowerCase()
+  const items = [...new Set([...(me ? [me] : []), ...list])].map(id => ({ id }))
+  const r = await api("https://www.googleapis.com/calendar/v3/freeBusy", { method: "POST", body: JSON.stringify({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), items }) })
+  const calendars: Record<string, { busy: { start: string; end: string }[]; error?: string }> = {}
+  for (const [id, c] of Object.entries<any>(r.calendars ?? {})) calendars[id.toLowerCase()] = { busy: c.busy ?? [], ...(c.errors?.length ? { error: c.errors[0].reason ?? "unknown" } : {}) }
+  return { me: me ?? null, calendars }
 }

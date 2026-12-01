@@ -2,18 +2,19 @@
 // section's and a feature's. One not here fails the guide's test.
 import type { LucideIcon } from "lucide-react"
 import {
-  Activity, BellRing, BookText, Bot, CircleArrowRight, CircleCheck, Clock, Code, Columns3, Command, CopyX,
+  Activity, BellRing, CalendarDays, BookText, Bot, CircleArrowRight, CircleCheck, Clock, Code, Columns3, Command, CopyX,
   Download, Eye, FastForward, FileDiff, FileText, FlaskConical, Folder, Frame, Gauge, GitCommitHorizontal, GitFork,
   GitPullRequest, Globe, Hammer, HeartPulse, Inbox, Kanban, Keyboard, LayoutGrid, Lightbulb, Link, ListChecks,
   ListTodo, ListTree, Lock, LogOut, Map as MapIcon, MessageCircleQuestion, MessageSquare, MessagesSquare, MousePointerClick, Move,
   Orbit, Palette, PanelLeft, PanelRight, PawPrint, Pencil, Play, Plus, RefreshCw, Reply, Rocket, Rows3, Scale, Search, Server,
   Settings, Shapes, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, SquareCheck, SquareTerminal, StickyNote,
-  Terminal, Ticket, TicketCheck, Timer, Trash2, Undo2, UserCheck, WandSparkles, Workflow, Wrench,
+  Terminal, Ticket, TicketCheck, Timer, Trash2, Undo2, UserCheck, Users, WandSparkles, Workflow, Wrench,
 } from "lucide-react"
 
 export const ICONS: Record<string, LucideIcon | undefined> = {
   "activity": Activity,
   "bell-ring": BellRing,
+  "calendar-days": CalendarDays,
   "book-text": BookText,
   "bot": Bot,
   "circle-arrow-right": CircleArrowRight,
@@ -86,6 +87,7 @@ export const ICONS: Record<string, LucideIcon | undefined> = {
   "trash-2": Trash2,
   "undo-2": Undo2,
   "user-check": UserCheck,
+  "users": Users,
   "wand-sparkles": WandSparkles,
   "workflow": Workflow,
   "wrench": Wrench,

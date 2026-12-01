@@ -1,18 +1,25 @@
 // Calendar (key 9): your Google Calendar's week, in hours, the all-day ones
-// on top and a line at the time now. An event opens beside it: when, where,
+// on top and a line at the time now; or its month, each day with its events
+// (a day's number opens its week). An event opens beside it: when, where,
 // its Meet, who comes and how they answered, and Yes / Maybe / No when you
-// are invited. New event makes one (with a Meet if you like) and invites
-// whoever you name.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"
+// are invited. New event (or a click on an empty hour) makes one in a panel
+// beside the week (EventPanel.tsx): it sits on the week as you set it, to
+// drag to another time or day and stretch from its bottom edge, and the
+// guests' busy times are drawn on the week, a colour each, so the free time
+// shows at a glance.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AlignLeft, CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, ExternalLink, HelpCircle, MapPin, Plus, RefreshCw, Trash2, Users, Video, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/lib/notify"
 import { get, post } from "@/lib/api"
+import { persistedStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { cached, keep, weekKey } from "./cache"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { freeOf, laneColor } from "./Availability"
+import { type Draft, EventPanel } from "./EventPanel"
+import { google } from "./google"
+import { type Busy, type Guest, labelOf, useBusy } from "./invite"
 
 type Ev = {
   id: string; title: string; start: string; end: string; isAllDay: boolean; location: string; description: string
@@ -30,25 +37,36 @@ const startOfWeek = (d: Date) => {
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
 const hm = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+const QUARTER = 15 * 60_000
+const dayStartOf = (t: number) => new Date(new Date(t).setHours(0, 0, 0, 0)).getTime()
 
 // Google's event colours (colorId 1-11), and the accent for the rest.
 const COLORS: Record<string, string> = { "1": "#7986cb", "2": "#33b679", "3": "#8e24aa", "4": "#e67c73", "5": "#f6bf26", "6": "#f4511e", "7": "#039be5", "8": "#616161", "9": "#3f51b5", "10": "#0b8043", "11": "#d50000" }
 const colorOf = (e: Ev) => (e.color && COLORS[e.color]) || "var(--brand)"
 
 export function CalendarView() {
-  const [week, setWeek] = useState(() => startOfWeek(new Date()))
-  const [days, setDays] = useState(() => (matchMedia("(max-width: 860px)").matches ? 1 : 7))
+  // The day the view is built around: its week, or its month.
+  const [week, setWeek] = useState(() => new Date())
+  const view = calView.use()
   const [events, setEvents] = useState<Ev[] | null>(null)
   const [isLoading, setLoading] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const [anchor, setAnchor] = useState<DOMRect | null>(null)
-  const openAt = (id: string, el: HTMLElement) => (setOpenId(id), setAnchor(el.getBoundingClientRect()), setDraft(null))
-  const [draft, setDraft] = useState<{ start: Date; end: Date } | null>(null)
+  const openAt = (id: string, el: HTMLElement) => (setOpenId(id), setAnchor(el.getBoundingClientRect()))
+  // The event being made, and its guests: drawn on the week while the panel is open.
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [guests, setGuests] = useState<Guest[]>([])
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const newDraft = (start: number) => (setDraft({ start, end: start + 30 * 60_000, isAllDay: false, title: draftRef.current?.title ?? "" }), setOpenId(null))
+  const closeDraft = () => (setDraft(null), setGuests([]))
   const [now, setNow] = useState(() => new Date())
   const scroller = useRef<HTMLDivElement>(null)
-  const from = days === 7 ? week : startOfDayOf(week, now)
-  const range = useMemo(() => Array.from({ length: days }, (_, i) => addDays(from, i)), [from.getTime(), days]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The week of `week`, or the weeks its month covers (from the Monday before the 1st to the Sunday after its last day).
+  const first = new Date(week.getFullYear(), week.getMonth(), 1)
+  const from = startOfWeek(view === "week" ? week : first)
+  const count = view === "week" ? 7 : Math.ceil(((first.getDay() + 6) % 7 + new Date(week.getFullYear(), week.getMonth() + 1, 0).getDate()) / 7) * 7
+  const range = useMemo(() => Array.from({ length: count }, (_, i) => addDays(from, i)), [from.getTime(), count]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // What is kept follows what you change (an answer, an event made or deleted).
   const shownKey = useRef("")
@@ -72,47 +90,107 @@ export function CalendarView() {
     setLoading(false)
   }, [range])
   useEffect(() => void load(), [load])
+  // The guests' busy times, for the days in view.
+  const canBusy = !!google.use()?.can?.busy
+  const viewFrom = range[0]!.getTime()
+  const viewTo = addDays(range[range.length - 1]!, 1).getTime()
+  const { busy, error: busyError, isLoading: isBusyLoading } = useBusy(guests.map(g => g.email), viewFrom, viewTo, !!draft && !draft.isAllDay && guests.length > 0 && canBusy)
+  // The event moved to a day out of view (Find a time, a date typed): the view goes there, and to its hour.
+  useEffect(() => {
+    if (!draft) return
+    if (draft.start < viewFrom || draft.start >= viewTo) setWeek(new Date(draft.start))
+    const timer = setTimeout(() => document.querySelector("[data-ghost]")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.start])
+  // Dragged on the week: the whole event (it keeps its length), or its end.
+  const dragDraft = (e: React.PointerEvent<HTMLElement>, part: "move" | "end") => {
+    const d0 = draftRef.current
+    if (!d0 || e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const length = d0.end - d0.start
+    const timeAt = (x: number, y: number) => {
+      const col = [...document.querySelectorAll<HTMLElement>("[data-day]")].find(c => {
+        const r = c.getBoundingClientRect()
+        return x >= r.left && x < r.right
+      })
+      return col ? Number(col.dataset.day) + ((y - col.getBoundingClientRect().top) / HOUR) * 3_600_000 : null
+    }
+    const grab = (timeAt(e.clientX, e.clientY) ?? d0.start) - d0.start
+    const move = (ev: PointerEvent) => {
+      const t = timeAt(ev.clientX, ev.clientY)
+      const d = draftRef.current
+      if (t === null || !d) return
+      if (part === "move") {
+        const start = Math.round((t - grab) / QUARTER) * QUARTER
+        if (start !== d.start) setDraft({ ...d, start, end: start + length })
+      } else {
+        const end = Math.max(d.start + QUARTER, Math.round(t / QUARTER) * QUARTER)
+        if (end !== d.end) setDraft({ ...d, end })
+      }
+    }
+    const up = () => (el.removeEventListener("pointermove", move), el.removeEventListener("pointerup", up), el.removeEventListener("pointercancel", up))
+    el.addEventListener("pointermove", move)
+    el.addEventListener("pointerup", up)
+    el.addEventListener("pointercancel", up)
+  }
   useEffect(() => {
     const t = setInterval(() => (setNow(new Date()), document.visibilityState === "visible" && void load()), 120_000)
     return () => clearInterval(t)
   }, [load])
-  // Opens at the hour now (or 8:00), not at midnight.
+  // The week opens at the hour now (or 8:00), not at midnight: at first, and back from the month.
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = Math.max(0, (Math.min(new Date().getHours(), 20) - 1.5) * HOUR)
-  }, [])
+  }, [view])
 
   const allDay = (events ?? []).filter(e => e.isAllDay)
   const timed = (events ?? []).filter(e => !e.isAllDay)
   const open = events?.find(e => e.id === openId) ?? null
-  const title = days === 7
+  const title = view === "week"
     ? `${range[0]!.toLocaleDateString(undefined, { day: "numeric", month: "short" })} – ${range[6]!.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
-    : range[0]!.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })
-  const step = (n: number) => setWeek(w => addDays(days === 7 ? w : startOfDayOf(w, now), n * days))
+    : first.toLocaleDateString(undefined, { month: "long", year: "numeric" })
+  const step = (n: number) => setWeek(w => (view === "week" ? addDays(w, n * 7) : new Date(w.getFullYear(), w.getMonth() + n, 1)))
+  const openWeek = (d: Date) => (calView.set("week"), setWeek(d))
 
   return (
     <div className="absolute inset-0 flex min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-2">
-          <Button variant="outline" size="sm" onClick={() => (setWeek(days === 7 ? startOfWeek(new Date()) : new Date()), setNow(new Date()))}>Today</Button>
+          <Button variant="outline" size="sm" onClick={() => (setWeek(new Date()), setNow(new Date()))}>Today</Button>
           <Button variant="ghost" size="icon-sm" title="Before" onClick={() => step(-1)}><ChevronLeft /></Button>
           <Button variant="ghost" size="icon-sm" title="After" onClick={() => step(1)}><ChevronRight /></Button>
           <b className="ml-1 truncate text-[14px] font-[650] first-letter:uppercase">{title}</b>
           {isLoading && <Spinner className="ml-1 size-3.5" />}
           <span className="flex-1" />
           <div className="inline-flex rounded-lg border border-line-strong bg-surface p-0.5">
-            {[1, 7].map(n => (
-              <button key={n} onClick={() => (setDays(n), n === 1 && setWeek(new Date()), n === 7 && setWeek(w => startOfWeek(w)))}
-                className={cn("h-6 rounded-md px-2.5 text-[12.5px] font-[550]", days === n ? "bg-text text-bg" : "text-text-muted hover:text-text")}>{n === 1 ? "Day" : "Week"}</button>
+            {(["week", "month"] as const).map(v => (
+              <button key={v} onClick={() => {
+                calView.set(v)
+                // To the month of the week in view: today's when today is in it, else its middle day's.
+                if (v === "month") setWeek(w => (startOfWeek(w).getTime() === startOfWeek(new Date()).getTime() ? new Date() : addDays(startOfWeek(w), 3)))
+              }}
+                className={cn("h-6 rounded-md px-2.5 text-[12.5px] font-[550]", view === v ? "bg-text text-bg" : "text-text-muted hover:text-text")}>{v === "week" ? "Week" : "Month"}</button>
             ))}
           </div>
           <Button variant="ghost" size="icon-sm" title="Refresh" onClick={() => void load()}><RefreshCw /></Button>
-          <Button size="sm" className="gap-1.5" onClick={() => {
+          {!draft && <Button size="sm" className="gap-1.5" onClick={() => {
             const s = new Date()
             s.setMinutes(s.getMinutes() < 30 ? 30 : 60, 0, 0)
-            setDraft({ start: s, end: new Date(s.getTime() + 30 * 60_000) })
-            setOpenId(null)
-          }}><Plus className="size-3.5" />New event</Button>
+            newDraft(s.getTime())
+          }}><Plus className="size-3.5" />New event</Button>}
         </div>
+        {view === "month" ? (
+          <MonthGrid days={range} month={first.getMonth()} now={now} events={events ?? []} draft={draft} onOpen={openAt} onWeek={openWeek}
+            onPick={d => {
+              const dr = draftRef.current
+              // A day picked: the event being made moves there at its time; else a new one, at 9:00.
+              if (dr) setDraft({ ...dr, start: dr.start - dayStartOf(dr.start) + d.getTime(), end: dr.end - dayStartOf(dr.start) + d.getTime() })
+              else newDraft(new Date(d).setHours(9, 0, 0, 0))
+            }} />
+        ) : (<>
         {/* The days' heads, and the all-day events under them. */}
         <div className="flex shrink-0 overflow-y-hidden border-b border-line bg-surface [scrollbar-gutter:stable]">
           <div className="w-14 shrink-0" />
@@ -126,6 +204,9 @@ export function CalendarView() {
                   <span className={cn("inline-flex size-6 items-center justify-center rounded-full text-[14px] font-[650] tabular-nums", today && "bg-brand text-brand-text")}>{d.getDate()}</span>
                 </div>
                 <div className="mt-1 flex flex-col gap-0.5">
+                  {draft?.isAllDay && d.getTime() >= dayStartOf(draft.start) && d.getTime() <= dayStartOf(draft.end) && (
+                    <span data-ghost className="truncate rounded border-2 border-dashed border-brand bg-brand/20 px-1.5 text-[11.5px] font-semibold text-text">{draft.title || "(No title)"}</span>
+                  )}
                   {these.map(e => (
                     <button key={e.id} data-event onClick={ev => openAt(e.id, ev.currentTarget)} className="truncate rounded px-1.5 py-px text-left text-[11.5px] font-medium text-white" style={{ background: colorOf(e) }}>{e.title}</button>
                   ))}
@@ -145,11 +226,17 @@ export function CalendarView() {
             </div>
             {range.map(d => (
               <DayColumn key={d.toISOString()} day={d} now={now} events={timed.filter(e => sameDay(new Date(e.start), d) || (new Date(e.start) < d && new Date(e.end) > d))}
-                openId={openId} onOpen={openAt}
-                onPick={start => (setDraft({ start, end: new Date(start.getTime() + 30 * 60_000) }), setOpenId(null))} />
+                openId={openId} onOpen={openAt} draft={draft && !draft.isAllDay ? draft : null} guests={draft ? guests : []} busy={draft ? busy : null} onDrag={dragDraft}
+                onPick={start => {
+                  const d = draftRef.current
+                  // With an event being made, a click moves it there (it keeps its length).
+                  if (d && !d.isAllDay) setDraft({ ...d, start: start.getTime(), end: start.getTime() + (d.end - d.start) })
+                  else newDraft(start.getTime())
+                }} />
             ))}
           </div>
         </div>
+        </>)}
       </div>
       {open && anchor && (
         <EventPopover key={open.id} e={open} anchor={anchor} onClose={() => setOpenId(null)}
@@ -157,24 +244,82 @@ export function CalendarView() {
           onGone={id => (setOpenId(null), setEvents(prev => prev?.filter(x => x.id !== id) ?? null))} />
       )}
       {draft && (
-        <Dialog open onOpenChange={o => !o && setDraft(null)}>
-          <DialogContent showCloseButton={false} className="flex max-h-[calc(100vh-64px)] w-[min(500px,calc(100vw-32px))] flex-col gap-0 overflow-hidden p-0">
-            <DialogTitle className="sr-only">New event</DialogTitle>
-            <NewEvent draft={draft} onClose={() => setDraft(null)} onMade={e => (setDraft(null), setEvents(prev => [...(prev ?? []), e]))} />
-          </DialogContent>
-        </Dialog>
+        <EventPanel<Ev> draft={draft} onDraft={setDraft} guests={guests} onGuests={setGuests} busy={busy} isBusyLoading={isBusyLoading} busyError={busyError}
+          onClose={closeDraft} onMade={e => (closeDraft(), setEvents(prev => [...(prev ?? []), e]))} />
       )}
     </div>
   )
 }
 
-function startOfDayOf(d: Date, _now: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+const calView = persistedStore<"week" | "month">("calView", "week")
+const MONTH_SHOWN = 3 // events a day shows in the month; the rest: "+N more", its week
+
+// The month: a week a row, each day with its events (all-day first, then by
+// time), the one being made among them. A click on a day makes an event
+// there (or moves the one being made); its number, or "+N more", opens its week.
+function MonthGrid({ days, month, now, events, draft, onOpen, onPick, onWeek }: {
+  days: Date[]; month: number; now: Date; events: Ev[]; draft: Draft | null
+  onOpen: (id: string, el: HTMLElement) => void; onPick: (day: Date) => void; onWeek: (day: Date) => void
+}) {
+  const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7))
+  const of = (d: Date) => {
+    const dayEnd = addDays(d, 1).getTime()
+    return events
+      .filter(e => (e.isAllDay ? new Date(e.start + "T00:00") <= d && d < new Date(e.end + "T00:00") : new Date(e.start).getTime() < dayEnd && new Date(e.end).getTime() > d.getTime() && (sameDay(new Date(e.start), d) || new Date(e.start) < d)))
+      .sort((a, b) => Number(b.isAllDay) - Number(a.isAllDay) || a.start.localeCompare(b.start))
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="grid shrink-0 grid-cols-7 border-b border-line bg-surface">
+        {days.slice(0, 7).map(d => <span key={d.getDay()} className="border-l border-line px-2 py-1.5 text-[11px] font-semibold text-faint uppercase first:border-l-0">{d.toLocaleDateString(undefined, { weekday: "short" })}</span>)}
+      </div>
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
+        {weeks.map(w => (
+          <div key={w[0]!.toISOString()} className="grid min-h-0 grid-cols-7 border-b border-line last:border-b-0">
+            {w.map(d => {
+              const list = of(d)
+              const isToday = sameDay(d, now)
+              const isOther = d.getMonth() !== month
+              const hasDraft = !!draft && dayStartOf(draft.start) === d.getTime()
+              const room = MONTH_SHOWN - Number(hasDraft)
+              const shown = list.slice(0, list.length > room + 1 ? room : room + 1)
+              const more = list.length - shown.length
+              return (
+                <div key={d.toISOString()} onClick={e => e.target === e.currentTarget && onPick(d)}
+                  className={cn("flex min-h-0 min-w-0 cursor-pointer flex-col gap-px overflow-hidden border-l border-line px-1 pt-1 pb-0.5 first:border-l-0 hover:bg-hover/40", isOther && "bg-side/60", isToday && "bg-[var(--select)]")}>
+                  <button type="button" onClick={() => onWeek(d)} title="Open its week"
+                    className={cn("mb-0.5 inline-flex size-6 shrink-0 items-center justify-center self-start rounded-full text-[12.5px] font-[650] tabular-nums hover:bg-hover", isToday && "bg-brand text-brand-text hover:bg-brand", isOther && !isToday && "text-faint")}>{d.getDate()}</button>
+                  {hasDraft && (
+                    <span data-ghost className="truncate rounded border-2 border-dashed border-brand bg-brand/20 px-1 text-[11.5px] leading-[16px] font-semibold">{draft!.isAllDay ? "" : `${hm(new Date(draft!.start))} `}{draft!.title || "(No title)"}</span>
+                  )}
+                  {shown.map(e => e.isAllDay ? (
+                    <button key={e.id} data-event onClick={ev => onOpen(e.id, ev.currentTarget)} title={e.title}
+                      className="truncate rounded px-1.5 text-left text-[11.5px] leading-[18px] font-medium text-white" style={{ background: colorOf(e) }}>{e.title}</button>
+                  ) : (
+                    <button key={e.id} data-event onClick={ev => onOpen(e.id, ev.currentTarget)} title={`${hm(new Date(e.start))} – ${hm(new Date(e.end))} · ${e.title}`}
+                      className={cn("flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[11.5px] leading-[18px] hover:bg-hover", e.myResponse === "declined" && "text-faint line-through")}>
+                      <i className="size-2 shrink-0 rounded-full" style={{ background: colorOf(e) }} />
+                      <span className="shrink-0 text-text-muted tabular-nums">{hm(new Date(e.start))}</span>
+                      <span className="min-w-0 truncate font-medium">{e.title}</span>
+                    </button>
+                  ))}
+                  {more > 0 && <button type="button" onClick={() => onWeek(d)} className="self-start rounded px-1 text-[11px] font-semibold text-text-muted hover:bg-hover hover:text-text">+{more} more</button>}
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 // One day's hours: its events side by side when they overlap, the line at
 // now, and a click on an empty hour starts a new event there.
-function DayColumn({ day, now, events, openId, onOpen, onPick }: { day: Date; now: Date; events: Ev[]; openId: string | null; onOpen: (id: string, el: HTMLElement) => void; onPick: (start: Date) => void }) {
+function DayColumn({ day, now, events, openId, onOpen, onPick, draft, guests, busy, onDrag }: {
+  day: Date; now: Date; events: Ev[]; openId: string | null; onOpen: (id: string, el: HTMLElement) => void; onPick: (start: Date) => void
+  draft: Draft | null; guests: Guest[]; busy: Busy | null; onDrag: (e: React.PointerEvent<HTMLElement>, part: "move" | "end") => void
+}) {
   const dayStart = day.getTime()
   const placed = useMemo(() => {
     const items = events
@@ -203,8 +348,15 @@ function DayColumn({ day, now, events, openId, onOpen, onPick }: { day: Date; no
   }, [events, dayStart])
   const isToday = sameDay(day, now)
   const nowTop = ((now.getTime() - dayStart) / 3_600_000) * HOUR
+  const dayEnd = dayStart + DAY_MS
+  const hourOf = (t: number) => (Math.min(dayEnd, Math.max(dayStart, t)) - dayStart) / 3_600_000
+  // Each guest's busy times this day, a colour each.
+  const lanes = guests.map((g, i) => ({ g, i, color: laneColor(g.email), blocks: (busy?.byEmail[g.email.toLowerCase()]?.busy ?? []).filter(b => b.end > dayStart && b.start < dayEnd) }))
+  const ghost = draft && draft.end > dayStart && draft.start < dayEnd ? { top: hourOf(draft.start), bottom: hourOf(draft.end) } : null
+  const isClash = !!draft && guests.some(g => freeOf(busy, g.email, draft.start, draft.end) === "busy")
+  const gutter = lanes.some(l => l.blocks.length) ? guests.length * 6 + 2 : 0 // room at the right for the guests' bars
   return (
-    <div className="relative min-w-0 flex-1 border-l border-line"
+    <div data-day={dayStart} className="relative min-w-0 flex-1 border-l border-line"
       onClick={e => {
         if (e.target !== e.currentTarget) return
         const y = e.nativeEvent.offsetY
@@ -212,6 +364,11 @@ function DayColumn({ day, now, events, openId, onOpen, onPick }: { day: Date; no
         onPick(start)
       }}
       style={{ backgroundImage: `repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px ${HOUR}px)`, backgroundColor: isToday ? "var(--select)" : undefined }}>
+      {/* The guests' busy times, behind the events: a hatch in each one's colour. */}
+      {lanes.flatMap(({ g, color, blocks }) => blocks.map(b => (
+        <i key={`${g.email}-${b.start}`} className="pointer-events-none absolute right-0 left-0"
+          style={{ top: hourOf(b.start) * HOUR, height: Math.max(2, (hourOf(b.end) - hourOf(b.start)) * HOUR), background: `repeating-linear-gradient(135deg, color-mix(in srgb, ${color} 17%, transparent) 0 4px, transparent 4px 9px)` }} />
+      )))}
       {placed.map(({ e, top, bottom, col, cols }) => {
         const h = Math.max(18, (bottom - top) * HOUR - 2)
         const declined = e.myResponse === "declined"
@@ -220,13 +377,30 @@ function DayColumn({ day, now, events, openId, onOpen, onPick }: { day: Date; no
           <button key={e.id} data-event onClick={ev => onOpen(e.id, ev.currentTarget)} title={e.title}
             className={cn("absolute overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11.5px] leading-tight text-white shadow-[0_1px_2px_rgb(0_0_0/0.15)] transition-[filter] hover:brightness-110",
               openId === e.id && "ring-2 ring-text ring-offset-1 ring-offset-surface", declined && "line-through opacity-50", pending && "border border-dashed border-white/70")}
-            style={{ top: top * HOUR + 1, height: h, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)`, background: pending ? `color-mix(in srgb, ${colorOf(e)} 55%, transparent)` : colorOf(e) }}>
+            style={{ top: top * HOUR + 1, height: h, left: `calc((100% - ${gutter}px) * ${col / cols} + 2px)`, width: `calc((100% - ${gutter}px) / ${cols} - 4px)`, background: pending ? `color-mix(in srgb, ${colorOf(e)} 55%, transparent)` : colorOf(e) }}>
             <b className="block truncate font-semibold">{e.title}</b>
             {h > 30 && <span className="block truncate opacity-85">{hm(new Date(e.start))} – {hm(new Date(e.end))}</span>}
             {h > 48 && e.location && <span className="block truncate opacity-75">{e.location}</span>}
           </button>
         )
       })}
+      {/* Who is busy: a bar each at the right edge, over the events. */}
+      {lanes.flatMap(({ g, i, color, blocks }) => blocks.map(b => (
+        <i key={`${g.email}-bar-${b.start}`} title={`${labelOf(g)} · busy ${hm(new Date(b.start))} – ${hm(new Date(b.end))}`}
+          className="absolute z-[2] w-[4px] rounded-full ring-1 ring-surface"
+          style={{ right: 2 + i * 6, top: hourOf(b.start) * HOUR + 1, height: Math.max(4, (hourOf(b.end) - hourOf(b.start)) * HOUR - 2), background: color }} />
+      )))}
+      {/* The event being made: drag it to move it, its bottom edge to stretch it. */}
+      {ghost && draft && (
+        <div data-ghost onPointerDown={e => onDrag(e, "move")} onClick={e => e.stopPropagation()}
+          className={cn("absolute right-1 left-1 z-[3] cursor-grab touch-none overflow-hidden rounded-md border-2 px-1.5 py-0.5 text-[11.5px] leading-tight shadow-pop select-none active:cursor-grabbing",
+            isClash ? "border-bad bg-[color-mix(in_srgb,var(--bad)_22%,var(--surface))]" : "border-brand bg-[color-mix(in_srgb,var(--brand)_24%,var(--surface))]")}
+          style={{ top: ghost.top * HOUR + 1, height: Math.max(20, (ghost.bottom - ghost.top) * HOUR - 2) }}>
+          <b className="block truncate font-semibold">{draft.title || "(No title)"}</b>
+          <span className="block truncate text-text-muted tabular-nums">{hm(new Date(draft.start))} – {hm(new Date(draft.end))}</span>
+          <i onPointerDown={e => onDrag(e, "end")} className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize" />
+        </div>
+      )}
       {isToday && nowTop >= 0 && nowTop <= 24 * HOUR && (
         <div className="pointer-events-none absolute right-0 left-0 z-[1] h-0.5 bg-bad" style={{ top: nowTop }}><i className="absolute -top-[3px] -left-1 size-2 rounded-full bg-bad" /></div>
       )}
@@ -433,63 +607,4 @@ function safeDescription(html: string) {
   const text = kept.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n").replace(/<li>/gi, "• ").replace(/<[^>]+>/g, "")
   const linked = esc(text).replace(/(^|\s)(https?:\/\/[^\s<]+)/g, (_, pre: string, url: string) => `${pre}<a href="${url.replace(/"/g, "&quot;")}" target="_blank" rel="noreferrer">${url}</a>`)
   return linked.replace(/\uE000(\d+)\uE000/g, (_, i: string) => tokens[Number(i)]!)
-}
-
-function NewEvent({ draft, onClose, onMade }: { draft: { start: Date; end: Date }; onClose: () => void; onMade: (e: Ev) => void }) {
-  const [title, setTitle] = useState("")
-  const [start, setStart] = useState(localInput(draft.start))
-  const [end, setEnd] = useState(localInput(draft.end))
-  const [isAllDay, setAllDay] = useState(false)
-  const [guests, setGuests] = useState("")
-  const [location, setLocation] = useState("")
-  const [description, setDescription] = useState("")
-  const [meet, setMeet] = useState(true)
-  const [isSaving, setSaving] = useState(false)
-  useEffect(() => (setStart(localInput(draft.start)), setEnd(localInput(draft.end))), [draft])
-  const save = async (ev: FormEvent) => {
-    ev.preventDefault()
-    setSaving(true)
-    try {
-      const s = new Date(start)
-      const e = new Date(end)
-      const body = isAllDay
-        ? { start: localInput(s).slice(0, 10), end: localInput(new Date(Math.max(e.getTime(), s.getTime()) + DAY_MS)).slice(0, 10), isAllDay: true }
-        : { start: s.toISOString(), end: e.toISOString() }
-      const r = await post<{ event: Ev }>("/api/calendar/create", { title, ...body, attendees: guests, location, description, meet: meet && !isAllDay })
-      toast(guests.trim() ? "Event created, guests invited" : "Event created")
-      onMade(r.event)
-    } catch (err) {
-      toast((err as Error).message)
-    }
-    setSaving(false)
-  }
-  const label = "flex flex-col gap-1 text-[12px] font-semibold text-text-muted"
-  return (
-    <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center border-b border-line px-4 py-2.5"><b className="text-[14px]">New event</b><span className="flex-1" /><Button type="button" variant="ghost" size="icon-sm" onClick={onClose} title="Close"><X /></Button></header>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3.5">
-        <Input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="Title" className="h-9 text-[14px] font-semibold" />
-        <label className="flex items-center gap-2 text-[12.5px] text-text-muted"><input type="checkbox" checked={isAllDay} onChange={e => setAllDay(e.target.checked)} />All day</label>
-        <div className="grid grid-cols-2 gap-2">
-          <label className={label}>Starts<Input type={isAllDay ? "date" : "datetime-local"} value={isAllDay ? start.slice(0, 10) : start} onChange={e => {
-            const v = isAllDay ? `${e.target.value}T00:00` : e.target.value
-            const length = new Date(end).getTime() - new Date(start).getTime()
-            setStart(v)
-            setEnd(localInput(new Date(new Date(v).getTime() + Math.max(length, 0))))
-          }} className="h-8 text-[12.5px]" /></label>
-          <label className={label}>Ends<Input type={isAllDay ? "date" : "datetime-local"} value={isAllDay ? end.slice(0, 10) : end} onChange={e => setEnd(isAllDay ? `${e.target.value}T00:00` : e.target.value)} className="h-8 text-[12.5px]" /></label>
-        </div>
-        <label className={label}>Guests<Input value={guests} onChange={e => setGuests(e.target.value)} placeholder="ana@company.com, luis@company.com" className="h-8 text-[12.5px] font-normal" /></label>
-        {!isAllDay && <label className="flex items-center gap-2 text-[12.5px] text-text-muted"><input type="checkbox" checked={meet} onChange={e => setMeet(e.target.checked)} /><Video className="size-3.5" />Add a Google Meet</label>}
-        <label className={label}>Where<Input value={location} onChange={e => setLocation(e.target.value)} placeholder="Office, a room, an address…" className="h-8 text-[12.5px] font-normal" /></label>
-        <label className={label}>Description<textarea value={description} onChange={e => setDescription(e.target.value)} rows={4} className="resize-y rounded-md border border-line-strong bg-background px-2.5 py-2 text-[12.5px] font-normal text-text outline-none focus:border-brand" /></label>
-      </div>
-      <footer className="flex items-center gap-2 border-t border-line px-4 py-2.5">
-        <span className="text-[11.5px] text-faint">{guests.trim() ? "Guests get an invitation" : ""}</span>
-        <span className="flex-1" />
-        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button type="submit" disabled={isSaving || !title.trim()}>{isSaving && <Spinner className="size-3.5" />}Create</Button>
-      </footer>
-    </form>
-  )
 }

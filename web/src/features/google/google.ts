@@ -5,12 +5,18 @@ import { createStore } from "@/lib/store"
 import { forgetAll, warmUp } from "./cache"
 import { watchMeetings } from "./reminders"
 
-export type GoogleState = { configured: boolean; connected: boolean; email: string | null; clientId: string | null; redirect: string }
+// can: what the access allows beyond mail and calendar (lib/google.ts): finding people to invite, and when they are free.
+export type GoogleState = { configured: boolean; connected: boolean; email: string | null; clientId: string | null; redirect: string; can?: { people: boolean; busy: boolean } }
 export const google = createStore<GoogleState | null>(null)
 export const loadGoogle = () => get<GoogleState>("/api/google").then(google.set, () => google.set(null))
 
 export const mailUnread = createStore(0)
 export const loadUnread = () => get<{ unread: number }>("/api/mail/unread").then(r => mailUnread.set(r.unread), () => {})
+
+/** Google's page again, for the access the board asks for now; it comes back here connected. */
+export async function reconnectGoogle() {
+  location.href = (await get<{ url: string }>("/api/google/auth-url")).url
+}
 
 let polling = false
 /** Once: the state now, the unread count every two minutes while connected, and the meeting reminders. */

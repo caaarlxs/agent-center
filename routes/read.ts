@@ -10,7 +10,7 @@ import { namedBy, repoPage, sessionCommits, sessionRepos } from "../lib/session-
 import { ICONS, chosenIcon } from "../lib/app-icon"
 import { petsCatalog, petsState } from "../lib/pets"
 import { favorites as sshFavorites } from "../lib/ssh"
-import { attachment, authUrl, events as calendarEvents, googleState, thread as mailThread, threads as mailThreads, unreadCount } from "../lib/google"
+import { attachment, authUrl, busy as calendarBusy, events as calendarEvents, googleState, people as googlePeople, thread as mailThread, threads as mailThreads, unreadCount } from "../lib/google"
 import { sessionTurnCosts, spanOf, spendSince } from "../lib/spend"
 import { sheetOf } from "../lib/community-pets"
 import { isUdid, screenOf, simulators, stream as simulatorStream } from "../lib/simulator"
@@ -392,6 +392,9 @@ export async function handleRead(url: URL): Promise<Response | null> {
         return new Response(await attachment(p.get("m") ?? "", p.get("a") ?? ""), { headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` } })
       }
       if (path === "/api/calendar/events") return json({ events: await calendarEvents(p.get("from") ?? "", p.get("to") ?? "") })
+      // To invite: the people for what is typed, and when they are free.
+      if (path === "/api/google/people") return json(await googlePeople(p.get("q")))
+      if (path === "/api/calendar/busy") return json(await calendarBusy(p.get("emails"), p.get("from") ?? "", p.get("to") ?? ""))
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : String(err) }, 400)
     }
