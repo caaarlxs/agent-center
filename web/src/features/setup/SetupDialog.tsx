@@ -5,7 +5,7 @@
 // reading the recap aloud, waiting cards that shake). Look: light or dark,
 // the canvas's animated background, the code colours. Help: the diagnostics
 // report. It opens by itself, on Setup, while a required step is missing.
-import { Bell, Check, ChevronLeft, ChevronRight, LifeBuoy, Palette, Ticket as TicketIcon, Wrench, X } from "lucide-react"
+import { Bell, Check, Mail, ChevronLeft, ChevronRight, LifeBuoy, Palette, Ticket as TicketIcon, Wrench, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { toast } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
@@ -22,6 +22,7 @@ import { CopyMark, useCopyMoment } from "@/components/icona/marks"
 import { SwapText } from "@/components/watermelon/SwapText"
 import { Checklist } from "./Checklist"
 import { JiraSettings } from "@/features/jira/JiraSettings"
+import { GoogleSettings } from "@/features/google/GoogleSettings"
 import { progressOf } from "./progress"
 import { type BoardStyle, boardStyle, chooseStyle } from "@/lib/board-style"
 import { ACCENTS, BASES, CLASSIC, FONTS, RADII, THEMES, type Palette as Colours, choosePalette, palette, swatch, themeOf } from "@/lib/palette"
@@ -360,15 +361,16 @@ function FoldSteps() {
 }
 
 // The sections, in groups down the left side, as Claude's own settings.
-type Section = "setup" | "alerts" | "look" | "jira" | "help"
+type Section = "setup" | "alerts" | "look" | "jira" | "google" | "help"
 const SECTION: Record<Section, { label: string; Icon: typeof Bell }> = {
   setup: { label: "Setup", Icon: Wrench },
   alerts: { label: "Alerts", Icon: Bell },
   look: { label: "Look", Icon: Palette },
   jira: { label: "Jira", Icon: TicketIcon },
+  google: { label: "Google", Icon: Mail },
   help: { label: "Help", Icon: LifeBuoy },
 }
-const GROUPS: [string, Section[]][] = [["This Mac", ["setup"]], ["Preferences", ["alerts", "look"]], ["Connections", ["jira"]], ["Support", ["help"]]]
+const GROUPS: [string, Section[]][] = [["This Mac", ["setup"]], ["Preferences", ["alerts", "look"]], ["Connections", ["jira", "google"]], ["Support", ["help"]]]
 
 // The board's colours (lib/palette.ts): a theme to start from, then its
 // accent, base, corners and font, each changed apart.
@@ -501,10 +503,10 @@ function IconChoice() {
   )
 }
 
-export function SetupDialog({ onClose }: { onClose: () => void }) {
+export function SetupDialog({ onClose, section: start }: { onClose: () => void; section?: Section }) {
   // The last answer at once (kept since the board started), then a fresh one.
   const status = setupStatus.use()
-  const [section, setSection] = useState<Section>("setup")
+  const [section, setSection] = useState<Section>(start ?? "setup")
   const [busy, setBusy] = useState<string | null>(null)
   const [language, setLanguage] = useState(() => setupStatus.get()?.voiceLanguage ?? "auto")
   const alive = useRef(true)
@@ -576,6 +578,7 @@ export function SetupDialog({ onClose }: { onClose: () => void }) {
                 </>
               )}
               {section === "jira" && <JiraSettings />}
+              {section === "google" && <GoogleSettings />}
               {section === "help" && <Diagnostics />}
             </ol>
           </section>

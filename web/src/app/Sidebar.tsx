@@ -5,7 +5,8 @@
 // it is a drawer over the page.
 import { appIcon } from "@/lib/app-icon"
 import { jiraSetup, loadJira } from "@/features/jira/jira"
-import { BellOff, BookText, TerminalSquare, CircleHelp, Ticket, Columns3, Inbox, List, PanelLeft, Paperclip, Volume2, VolumeX, Workflow } from "lucide-react"
+import { mailUnread, watchGoogle } from "@/features/google/google"
+import { BellOff, BookText, TerminalSquare, Mail, CalendarDays, CircleHelp, Ticket, Columns3, Inbox, List, PanelLeft, Paperclip, Volume2, VolumeX, Workflow } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { yours } from "@/features/board/state"
 import { toast } from "@/lib/notify"
@@ -62,6 +63,8 @@ const VIEWS: { key: View; label: string; title: string; icon: ReactNode }[] = [
   { key: "tickets", label: "Tickets", title: "Your Jira tickets (5)", icon: <Ticket className="size-4 shrink-0" /> },
   { key: "pipeline", label: "Pipeline", title: "Tickets agents work on, by stage (6)", icon: <Workflow className="size-4 shrink-0" /> },
   { key: "ssh", label: "SSH Center", title: "SSH Center: your machines, a terminal on each (7)", icon: <TerminalSquare className="size-4 shrink-0" /> },
+  { key: "mail", label: "Mail", title: "Your Gmail (8)", icon: <Mail className="size-4 shrink-0" /> },
+  { key: "calendar", label: "Calendar", title: "Your Google Calendar (9)", icon: <CalendarDays className="size-4 shrink-0" /> },
 ]
 
 // A row under the limits (.side-uploads): icon, words, a number on the right.
@@ -155,6 +158,9 @@ export function Sidebar() {
   // The pipeline shows only where a team set it up (its stages' instructions).
   const hasPipeline = useLive(l => l.snapshot?.features?.pipeline === true)
   useEffect(() => void loadJira(), [])
+  // Mail and Calendar (Google): the unread count, once it is connected.
+  const mailCount = mailUnread.use()
+  useEffect(watchGoogle, [])
   const repos = useLive(l => l.snapshot?.repos) ?? []
   const cards = yours(useLive(l => l.snapshot?.cards) ?? [])
   const needsYou = useLive(l => l.snapshot?.pipelines.filter(waitsForYou).length) ?? 0
@@ -218,6 +224,9 @@ export function Sidebar() {
                   {unread > 0 && !isSlim && <Pill tone="new" title="Updated since you last looked" isSlim={isSlim}><Num value={unread} suffix=" new" /></Pill>}
                   {asking > 0 && <Pill tone="ask" title="Asking you something" isSlim={isSlim}><Num value={asking} /></Pill>}
                 </span>
+              )}
+              {v.key === "mail" && mailCount > 0 && (
+                <span className={cn("flex gap-1", !isSlim && "ml-auto")}><Pill tone="new" title="Unread in your inbox" isSlim={isSlim}><Num value={mailCount} /></Pill></span>
               )}
               {v.key === "pipeline" && (needsYou > 0 || agents.working > 0 || agents.toRead > 0) && (
                 <span className={cn("flex gap-1", !isSlim && "ml-auto")}>

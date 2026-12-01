@@ -8,6 +8,7 @@ import { chooseIcon, isIcon } from "../lib/app-icon"
 import { choosePet, gainXp, openPack } from "../lib/pets"
 import { act, isUdid } from "../lib/simulator"
 import { favorites as sshFavorites, removeFavorite, saveFavorite } from "../lib/ssh"
+import { actOnThread, createEvent, deleteEvent, disconnectGoogle, respond as respondToEvent, send as sendMail, setupGoogle } from "../lib/google"
 import { stat } from "node:fs/promises"
 import { applyAction, isTaskId, setNotes, setSuggestion, setTiers, setZones } from "../lib/board"
 import { requestSettings } from "../lib/bridge"
@@ -276,6 +277,25 @@ export async function handleWrite(path: string, body: Record<string, unknown>): 
       return failed ? json({ error: failed }, 400) : json({ ok: true })
     }
     // Pets: a pack opened, the pet that walks the board (null: none).
+    // Google (lib/google.ts): each one only when you press its button.
+    case "/api/google/setup":
+    case "/api/google/disconnect":
+    case "/api/mail/act":
+    case "/api/mail/send":
+    case "/api/calendar/respond":
+    case "/api/calendar/create":
+    case "/api/calendar/delete":
+      try {
+        if (path === "/api/google/setup") return json(await setupGoogle(body))
+        if (path === "/api/google/disconnect") return json((await disconnectGoogle(), { ok: true }))
+        if (path === "/api/mail/act") return json((await actOnThread(body.id, body.action), { ok: true }))
+        if (path === "/api/mail/send") return json((await sendMail(body), { ok: true }))
+        if (path === "/api/calendar/respond") return json({ event: await respondToEvent(body.id, body.response) })
+        if (path === "/api/calendar/create") return json({ event: await createEvent(body) })
+        return json((await deleteEvent(body.id), { ok: true }))
+      } catch (err) {
+        return json({ error: errorMessage(err) }, 400)
+      }
     // SSH Center's favorites (lib/ssh.ts).
     case "/api/ssh/save": {
       try {
