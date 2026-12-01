@@ -433,10 +433,7 @@ html[data-theme-switch]::view-transition-new(root) { animation: theme-curtain 60
 /* Cards: the edge that stands out (selected, waiting, new) is dotted; at rest, the plain hairline. */
 [data-style=dots] article[data-edge] { border-style: dotted; border-width: 1.5px; box-shadow: none !important; }
 [data-style=dots] article[data-edge=selected] { outline: 1.5px dotted color-mix(in srgb, var(--brand) 55%, transparent); outline-offset: 2px; }
-/* Controls. The main action keeps its fill, seen through a fine dot screen; the others lose it for a dotted edge. */
-[data-style=dots] [data-slot=button][data-variant=default], [data-style=dots] .dots-fill {
-  background-image: radial-gradient(color-mix(in srgb, var(--brand-text) 30%, transparent) 1px, transparent 1.4px); background-size: 4px 4px;
-}
+/* Controls. The main action keeps its plain fill; the others lose it for a dotted edge. */
 [data-style=dots] [data-slot=button][data-variant=outline], [data-style=dots] .dots-line { border-style: dotted; border-width: 1.5px; }
 [data-style=dots] [data-slot=button][data-variant=outline] { border-color: color-mix(in srgb, var(--text) 30%, transparent); background-color: transparent; }
 [data-style=dots] .dots-line { background: transparent; color: var(--brand); }

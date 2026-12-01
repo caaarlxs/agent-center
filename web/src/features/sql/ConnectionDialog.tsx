@@ -2,7 +2,8 @@
 // are, TLS, and (when the database is only reachable through another
 // machine) the SSH host to go through, as `ssh -L` would. The password goes to
 // the macOS keychain; left empty when editing, the one kept stays. Test tries
-// it before you keep it. Read-only unless you allow it to write.
+// it before you keep it. Read-only unless you allow it to write. The project
+// folder (a dbt repo, its docs) is where Ask Claude reads how the data is made.
 import { useState } from "react"
 import { AlertTriangle, Check } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -28,12 +29,13 @@ export function ConnectionDialog({ c, onClose }: { c: Connection | null; onClose
   const [remoteHost, setRemoteHost] = useState(c?.tunnel?.host ?? "")
   const [remotePort, setRemotePort] = useState(String(c?.tunnel?.port ?? 5432))
   const [canWrite, setCanWrite] = useState(c?.canWrite ?? false)
+  const [context, setContext] = useState(c?.context ?? "")
   const [busy, setBusy] = useState<"test" | "save" | null>(null)
   const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null)
 
   // Through a tunnel, the database's host is the one the SSH host sees; the board connects to the tunnel's end.
   const draft = (): Partial<Connection> => ({
-    id: c?.id, name, host: isTunnel ? "localhost" : host, port: Number(isTunnel ? 5432 : port), database, user, ssl, canWrite,
+    id: c?.id, name, host: isTunnel ? "localhost" : host, port: Number(isTunnel ? 5432 : port), database, user, ssl, canWrite, context: context.trim() || null,
     tunnel: isTunnel ? { via, host: remoteHost, port: Number(remotePort) } : null,
   })
   const test = async () => {
@@ -99,9 +101,12 @@ export function ConnectionDialog({ c, onClose }: { c: Connection | null; onClose
               <option value="disable">Never</option>
             </select>
           </label>
+          <label className={label}>Project folder, for Ask Claude
+            <Input value={context} onChange={e => setContext(e.target.value)} placeholder="~/code/analytics" className="h-8 font-mono text-[12.5px] font-normal" />
+          </label>
           <label className={cn("flex items-start gap-2 rounded-lg border px-3 py-2 text-[12.5px]", canWrite ? "border-bad/50 bg-bad/8 text-text" : "border-line text-text-muted")}>
             <input type="checkbox" className="mt-0.5" checked={canWrite} onChange={e => setCanWrite(e.target.checked)} />
-            <span>Allow it to write. Off, Postgres refuses any change from here (insert, update, delete, create…).</span>
+            <span>Allow it to write. Off, Postgres refuses any change from here (insert, update, delete, create…). On, each change asks you first.</span>
           </label>
           {tested && (
             <p className={cn("m-0 flex items-start gap-2 rounded-md px-2.5 py-2 text-[12px]", tested.ok ? "bg-work/10 text-work" : "bg-bad/10 text-bad")}>

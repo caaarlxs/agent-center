@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { cellOf, connectionOf, typeName, withLimit } from "../lib/sql"
+import { cellOf, connectionOf, typeName, withLimit, writesOf } from "../lib/sql"
+import { answerOf, schemaText } from "../lib/sql-ask"
 
 test("a query with no limit of its own gets one more row than shown, to tell there are more", () => {
   expect(withLimit("select * from analytics.dim_deals", 1000)).toEqual({ text: "select * from analytics.dim_deals\nLIMIT 1001", isLimited: true })
@@ -39,4 +40,36 @@ test("a connection as the page sends it: checked, an SSH tunnel only with a host
   expect(() => connectionOf({ name: "x", host: "h; rm -rf /", port: 5432, database: "d", user: "u" })).toThrow()
   expect(() => connectionOf({ name: "x", host: "h", port: 5432, database: "d", user: "u", tunnel: { via: "-oProxyCommand=evil", host: "h", port: 1 } })).toThrow()
   expect(() => connectionOf({ name: "", host: "h", port: 5432, database: "d", user: "u" })).toThrow()
+})
+
+test("writesOf finds what a query changes, and the UPDATEs and DELETEs with no WHERE", () => {
+  expect(writesOf("select * from t")).toEqual({ writes: [], everyRow: [] })
+  expect(writesOf("with x as (select 1) select * from x; show search_path; explain select 1")).toEqual({ writes: [], everyRow: [] })
+  expect(writesOf("delete from t")).toEqual({ writes: ["DELETE"], everyRow: ["DELETE"] })
+  expect(writesOf("update t set a = 1 where id = 2; drop table u;")).toEqual({ writes: ["UPDATE", "DROP"], everyRow: [] })
+  expect(writesOf("with gone as (delete from t where a returning *) select * from gone").writes).toEqual(["DELETE"])
+  expect(writesOf("explain analyze update t set a = 1").writes).toEqual(["UPDATE"])
+  expect(writesOf("explain update t set a = 1").writes).toEqual([])
+  expect(writesOf("select * into copy_t from t").writes).toEqual(["SELECT INTO"])
+  expect(writesOf("insert into t values (1)").writes).toEqual(["INSERT"])
+  expect(writesOf("truncate t; create table z (a int); alter table z add b int").writes).toEqual(["TRUNCATE", "CREATE", "ALTER"])
+})
+
+test("writesOf reads past comments and quoted text", () => {
+  expect(writesOf("-- delete from t\nselect 'drop table x; delete' as a /* update */").writes).toEqual([])
+  expect(writesOf(`select "update" from t`).writes).toEqual([])
+  expect(writesOf("select $$; delete from t$$").writes).toEqual([])
+  expect(writesOf("select updated_at, deleted from t").writes).toEqual([])
+})
+
+test("schemaText gives each table a line, its comment and columns, and fewer details when it is long", () => {
+  const tree = [{ name: "analytics", tables: [{ name: "dim_deals", kind: "table" as const, comment: "One row per deal", columns: [{ name: "id", type: "int8", comment: "The deal" }, { name: "stage", type: "text" }] }] }]
+  expect(schemaText(tree)).toBe("analytics.dim_deals -- One row per deal\n  id int8 -- The deal\n  stage text")
+  expect(schemaText(tree, 62)).toBe("analytics.dim_deals -- One row per deal\n  id int8, stage text")
+  expect(schemaText(tree, 45)).toBe("analytics.dim_deals -- One row per deal")
+})
+
+test("answerOf takes the SQL block and the note after it", () => {
+  expect(answerOf("```sql\nselect 1\n```\nAssumes UTC.")).toEqual({ sql: "select 1", note: "Assumes UTC." })
+  expect(answerOf("I cannot tell which table")).toEqual({ sql: "", note: "I cannot tell which table" })
 })

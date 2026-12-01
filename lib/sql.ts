@@ -5,24 +5,32 @@
 // connection is read-only unless you allow it to write: each query runs in a
 // transaction that Postgres keeps read-only, and is rolled back. A query with
 // no limit of its own shows 1000 rows at most; one may run 60 seconds; one
-// running can be cancelled. The schemas, tables and columns, and the last
-// queries of each connection, are kept for the page.
+// running can be cancelled. One that may write asks you first when the query
+// changes data (insert, delete, drop…). The schemas, tables and columns (with
+// what each holds, from the database's own comments), the last queries of each
+// connection and the ones you save are kept for the page.
 
 import { SQL } from "bun"
-import { join } from "node:path"
+import { stat } from "node:fs/promises"
+import { homedir } from "node:os"
+import { join, resolve } from "node:path"
 import { DATA_DIR } from "./config"
 import { readJson, writeJsonAtomic } from "./files"
 import { exec } from "./proc"
 
 export type Tunnel = { via: string; host: string; port: number }
 export type SslMode = "prefer" | "require" | "disable"
-export type Connection = { id: string; name: string; host: string; port: number; database: string; user: string; ssl: SslMode; tunnel: Tunnel | null; canWrite: boolean }
-export type Column = { name: string; type: string }
+export type Connection = { id: string; name: string; host: string; port: number; database: string; user: string; ssl: SslMode; tunnel: Tunnel | null; canWrite: boolean; context: string | null }
+export type Column = { name: string; type: string; comment?: string }
 export type Result = { columns: Column[]; rows: unknown[][]; count: number; command: string; ms: number; isTruncated: boolean; statements: number }
-export type SchemaTree = { name: string; tables: { name: string; kind: "table" | "view"; columns: Column[] }[] }[]
+export type SchemaTree = { name: string; tables: { name: string; kind: "table" | "view"; comment?: string; columns: Column[] }[] }[]
+/** A query to confirm before it runs: what it changes, and the statements that change every row (no WHERE). */
+export type Confirm = { writes: string[]; everyRow: string[] }
+export type Saved = { id: string; connectionId: string; name: string; text: string; at: number }
 
 const FILE = join(DATA_DIR, "sql-connections.json")
 const HISTORY = join(DATA_DIR, "sql-history.json")
+const SAVED = join(DATA_DIR, "sql-saved.json")
 const KEYCHAIN = "agent-center.sql"
 const ROWS = 1000
 const TIMEOUT_MS = 60_000
@@ -59,7 +67,9 @@ export function connectionOf(input: any, id?: string): Connection {
     tunnel = { via, host: remote, port: portOf(input.tunnel.port ?? 5432) }
   }
   const ssl: SslMode = ["prefer", "require", "disable"].includes(input?.ssl) ? input.ssl : "prefer"
-  return { id: id ?? (typeof input?.id === "string" && /^[\w-]{6,40}$/.test(input.id) ? input.id : crypto.randomUUID().slice(0, 12)), name, host, port: portOf(input?.port ?? 5432), database, user, ssl, tunnel, canWrite: input?.canWrite === true }
+  const folder = String(input?.context ?? "").trim()
+  const context = folder ? resolve(folder.replace(/^~(?=\/|$)/, homedir())) : null
+  return { context, id: id ?? (typeof input?.id === "string" && /^[\w-]{6,40}$/.test(input.id) ? input.id : crypto.randomUUID().slice(0, 12)), name, host, port: portOf(input?.port ?? 5432), database, user, ssl, tunnel, canWrite: input?.canWrite === true }
 }
 
 // ---------- what a query is sent as, and what it gives back ----------
@@ -72,6 +82,30 @@ export function withLimit(text: string, rows: number) {
   const isOne = !body.includes(";")
   if (!isOne || !SINGLE.test(body) || /\blimit\s+(\d+|all)\b/i.test(body) || /\bfor\s+(update|share|no key update|key share)\b/i.test(body)) return { text, isLimited: false }
   return { text: `${body}\nLIMIT ${rows + 1}`, isLimited: true }
+}
+
+// The text with its comments and quoted parts blanked, so a word in them is not read as a command.
+const bare = (text: string) =>
+  text.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|\$(\w*)\$[\s\S]*?\$\1\$/g, " ")
+
+const READS = new Set(["select", "with", "show", "explain", "values", "table", "fetch", "set", "reset", "begin", "commit", "rollback", "end", "declare", "close", "discard", "listen", "unlisten", "prepare", "deallocate"])
+const DML = /\b(insert|update|delete|merge)\b/i
+
+/** What a query would change: the command of each statement that writes (UPDATE, DROP…), and the UPDATEs and DELETEs with no WHERE. */
+export function writesOf(text: string): Confirm {
+  const writes: string[] = []
+  const everyRow: string[] = []
+  for (const statement of bare(text).split(";").map(t => t.trim()).filter(Boolean)) {
+    const first = statement.match(/^\(*\s*(\w+)/)?.[1]?.toLowerCase() ?? ""
+    const inner = first === "with" || first === "explain" ? statement.match(DML)?.[1]?.toLowerCase() : undefined
+    const isExplainOnly = first === "explain" && !/^explain\s*(\(\s*)?analy[sz]e\b/i.test(statement)
+    const command = inner && !isExplainOnly ? inner : first === "select" && /\binto\s+(?!strict\b)\w/i.test(statement) ? "select into" : READS.has(first) ? null : first
+    if (!command) continue
+    const name = command.toUpperCase()
+    if (!writes.includes(name)) writes.push(name)
+    if ((command === "update" || command === "delete") && !/\bwhere\b/i.test(statement)) everyRow.push(name)
+  }
+  return { writes, everyRow }
 }
 
 const TYPES: Record<number, string> = {
@@ -119,6 +153,7 @@ export async function connections() {
 export async function saveConnection(input: any, password: unknown) {
   const list = await load()
   const c = connectionOf(input)
+  if (c.context && !(await stat(c.context).then(s => s.isDirectory(), () => false))) throw new Error(`${c.context} is not a folder on this Mac`)
   if (typeof password === "string" && password) await keep(c.id, password)
   saved = [...list.filter(x => x.id !== c.id), c]
   await writeJsonAtomic(FILE, saved, { pretty: true })
@@ -261,11 +296,16 @@ function resultOf(set: any, isLimited: boolean): Omit<Result, "ms" | "statements
   return { columns: cols.map(c => ({ name: c.name, type: typeName(c.type) })), rows, count: Number(set?.count ?? rows.length), command: String(set?.command ?? ""), isTruncated }
 }
 
-/** A query on a connection: read-only unless it may write, 60 s at most, its rows (1000 at most when it has no limit). */
-export async function runQuery(id: unknown, text: unknown): Promise<Result> {
+/**
+ * A query on a connection: read-only unless it may write, 60 s at most, its rows (1000 at most when it has no limit).
+ * One that would change data on a connection that may write runs only once you are sure; until then, what it changes.
+ */
+export async function runQuery(id: unknown, text: unknown, isSure = false): Promise<Result | { confirm: Confirm }> {
   const c = await connectionById(id)
   const query = String(text ?? "").trim()
   if (!query) throw new Error("Write a query first")
+  const confirm = writesOf(query)
+  if (c.canWrite && !isSure && confirm.writes.length) return { confirm }
   if (running.has(c.id)) throw new Error("A query is running on this connection: wait for it, or cancel it")
   const client = await clientOf(c)
   const conn = await client.reserve()
@@ -312,19 +352,54 @@ export async function schemaOf(id: unknown, isFresh = false): Promise<SchemaTree
   const c = await connectionById(id)
   const kept = schemas.get(c.id)
   if (kept && !isFresh && Date.now() - kept.at < SCHEMA_MS) return kept.tree
+  // From the catalog: materialized views too, partitions left out, and each one's comment (dbt's descriptions, when it keeps them).
   const rows: any[] = await (await clientOf(c)).unsafe(`
-    select c.table_schema as s, c.table_name as t, tb.table_type as k, c.column_name as col, c.data_type as type
-    from information_schema.columns c
-    join information_schema.tables tb on tb.table_schema = c.table_schema and tb.table_name = c.table_name
-    where c.table_schema not in ('pg_catalog', 'information_schema') and c.table_schema not like 'pg\\_%'
-    order by c.table_schema, c.table_name, c.ordinal_position`)
+    select n.nspname as s, r.relname as t, r.relkind as k, a.attname as col, format_type(a.atttypid, a.atttypmod) as type,
+      obj_description(r.oid, 'pg_class') as tc, col_description(r.oid, a.attnum) as cc
+    from pg_class r
+    join pg_namespace n on n.oid = r.relnamespace
+    join pg_attribute a on a.attrelid = r.oid and a.attnum > 0 and not a.attisdropped
+    where r.relkind in ('r', 'v', 'm', 'p', 'f') and not r.relispartition
+      and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+      and has_schema_privilege(n.oid, 'USAGE')
+    order by n.nspname, r.relname, a.attnum`)
   const tree: SchemaTree = []
   for (const r of rows) {
     if (tree.at(-1)?.name !== r.s) tree.push({ name: r.s, tables: [] })
     const schema = tree.at(-1)!
-    if (schema.tables.at(-1)?.name !== r.t) schema.tables.push({ name: r.t, kind: r.k === "VIEW" ? "view" : "table", columns: [] })
-    schema.tables.at(-1)!.columns.push({ name: r.col, type: r.type })
+    if (schema.tables.at(-1)?.name !== r.t) schema.tables.push({ name: r.t, kind: r.k === "v" || r.k === "m" ? "view" : "table", ...(r.tc ? { comment: r.tc } : {}), columns: [] })
+    schema.tables.at(-1)!.columns.push({ name: r.col, type: r.type, ...(r.cc ? { comment: r.cc } : {}) })
   }
   schemas.set(c.id, { at: Date.now(), tree })
   return tree
 }
+
+// ---------- the queries you save ----------
+
+const savedAll = async () => ((await readJson(SAVED).catch(() => null)) as Saved[] | null) ?? []
+
+/** The queries saved for a connection, the last one changed first. */
+export async function savedQueries(connectionId: unknown) {
+  return (await savedAll()).filter(q => q.connectionId === connectionId).sort((a, b) => b.at - a.at)
+}
+
+/** A query saved (new, or changed when it brings the id of one saved). */
+export async function saveQuery(input: any): Promise<Saved> {
+  const c = await connectionById(input?.connectionId)
+  const name = String(input?.name ?? "").trim().slice(0, 80)
+  const text = String(input?.text ?? "")
+  if (!name) throw new Error("Give the query a name")
+  if (!text.trim()) throw new Error("The query is empty")
+  const all = await savedAll()
+  const id = typeof input?.id === "string" && all.some(q => q.id === input.id) ? input.id : crypto.randomUUID().slice(0, 12)
+  const q: Saved = { id, connectionId: c.id, name, text, at: Date.now() }
+  await writeJsonAtomic(SAVED, [...all.filter(x => x.id !== id), q], { pretty: true })
+  return q
+}
+
+export async function deleteQuery(id: unknown) {
+  await writeJsonAtomic(SAVED, (await savedAll()).filter(q => q.id !== id), { pretty: true })
+}
+
+/** The connection, for Claude's question (lib/sql-ask.ts). */
+export const connectionFor = connectionById

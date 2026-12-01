@@ -8,7 +8,8 @@ import { chooseIcon, isIcon } from "../lib/app-icon"
 import { choosePet, gainXp, openPack } from "../lib/pets"
 import { act, isUdid } from "../lib/simulator"
 import { favorites as sshFavorites, removeFavorite, saveFavorite } from "../lib/ssh"
-import { cancelQuery as cancelSqlQuery, deleteConnection as deleteSqlConnection, runQuery as runSqlQuery, saveConnection as saveSqlConnection, testConnection as testSqlConnection } from "../lib/sql"
+import { cancelQuery as cancelSqlQuery, deleteConnection as deleteSqlConnection, deleteQuery as deleteSqlQuery, runQuery as runSqlQuery, saveConnection as saveSqlConnection, saveQuery as saveSqlQuery, testConnection as testSqlConnection } from "../lib/sql"
+import { askSql } from "../lib/sql-ask"
 import { actOnThread, createEvent, deleteEvent, disconnectGoogle, respond as respondToEvent, send as sendMail, setupGoogle } from "../lib/google"
 import { stat } from "node:fs/promises"
 import { applyAction, isTaskId, setNotes, setSuggestion, setTiers, setZones } from "../lib/board"
@@ -278,17 +279,24 @@ export async function handleWrite(path: string, body: Record<string, unknown>): 
       return failed ? json({ error: failed }, 400) : json({ ok: true })
     }
     // Pets: a pack opened, the pet that walks the board (null: none).
-    // The SQL client (lib/sql.ts): a connection kept, deleted or tried; a query run or cancelled.
+    // The SQL client (lib/sql.ts): a connection kept, deleted or tried; a query run (once you are sure, when it writes),
+    // cancelled, saved or forgotten; a query asked of Claude (lib/sql-ask.ts).
     case "/api/sql/save":
     case "/api/sql/delete":
     case "/api/sql/test":
     case "/api/sql/query":
     case "/api/sql/cancel":
+    case "/api/sql/keep":
+    case "/api/sql/forget":
+    case "/api/sql/ask":
       try {
         if (path === "/api/sql/save") return json({ connection: await saveSqlConnection(body.connection, body.password) })
         if (path === "/api/sql/delete") return json((await deleteSqlConnection(body.id), { ok: true }))
         if (path === "/api/sql/test") return json(await testSqlConnection(body.connection, body.password))
-        if (path === "/api/sql/query") return json(await runSqlQuery(body.id, body.text))
+        if (path === "/api/sql/query") return json(await runSqlQuery(body.id, body.text, body.isSure === true))
+        if (path === "/api/sql/keep") return json({ query: await saveSqlQuery(body.query) })
+        if (path === "/api/sql/forget") return json((await deleteSqlQuery(body.id), { ok: true }))
+        if (path === "/api/sql/ask") return json(await askSql(body.id, body.question, body.current))
         return json({ cancelled: await cancelSqlQuery(body.id) })
       } catch (err) {
         return json({ error: errorMessage(err) }, 400)

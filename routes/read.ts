@@ -13,7 +13,7 @@ import { favorites as sshFavorites } from "../lib/ssh"
 import { attachment, authUrl, busy as calendarBusy, events as calendarEvents, googleState, people as googlePeople, thread as mailThread, threads as mailThreads, unreadCount } from "../lib/google"
 import { sessionTurnCosts, spanOf, spendSince } from "../lib/spend"
 import { sheetOf } from "../lib/community-pets"
-import { connections as sqlConnections, history as sqlHistory, schemaOf as sqlSchema } from "../lib/sql"
+import { connections as sqlConnections, history as sqlHistory, savedQueries as sqlSaved, schemaOf as sqlSchema } from "../lib/sql"
 import { isUdid, screenOf, simulators, stream as simulatorStream } from "../lib/simulator"
 import { basename } from "node:path"
 import { status as bridgeStatus } from "../lib/bridge"
@@ -400,12 +400,13 @@ export async function handleRead(url: URL): Promise<Response | null> {
       return json({ error: err instanceof Error ? err.message : String(err) }, 400)
     }
   }
-  // The SQL client (lib/sql.ts): the connections, a connection's schema, its last queries.
+  // The SQL client (lib/sql.ts): the connections, a connection's schema, its last queries, the ones saved.
   if (path.startsWith("/api/sql/")) {
     try {
       if (path === "/api/sql/connections") return json({ connections: await sqlConnections() })
       if (path === "/api/sql/schema") return json({ schemas: await sqlSchema(url.searchParams.get("id"), url.searchParams.get("fresh") === "1") })
       if (path === "/api/sql/history") return json({ history: await sqlHistory(url.searchParams.get("id")) })
+      if (path === "/api/sql/saved") return json({ saved: await sqlSaved(url.searchParams.get("id")) })
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : String(err) }, 400)
     }
