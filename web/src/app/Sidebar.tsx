@@ -8,7 +8,7 @@
 import { appIcon } from "@/lib/app-icon"
 import { jiraSetup, loadJira } from "@/features/jira/jira"
 import { mailUnread, watchGoogle } from "@/features/google/google"
-import { BellOff, BookText, CalendarDays, Database, CircleHelp, Mail, PanelLeftClose, PanelLeftOpen, Paperclip, TerminalSquare, Ticket, Volume2, VolumeX, Workflow } from "lucide-react"
+import { BellOff, BookText, Database, CircleHelp, PanelLeftClose, PanelLeftOpen, Paperclip, TerminalSquare, Volume2, VolumeX, Workflow } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { yours } from "@/features/board/state"
 import { toast } from "@/lib/notify"
@@ -33,6 +33,8 @@ import { openSession } from "./open-session"
 import { view, type View } from "./view-state"
 import { Mem } from "@/components/common/Num"
 import { Anim } from "@/components/icons/animated"
+import { CalendarLogo, GmailLogo } from "@/features/google/logos"
+import { JiraLogo } from "@/features/jira/logo"
 
 // The views that show your sessions: one section, the last one used.
 export const SESSION_VIEWS: View[] = ["inbox", "board", "canvas", "tiers"]
@@ -296,19 +298,19 @@ export function Sidebar() {
       <nav aria-label="Sections" className={cn("flex flex-col gap-1", isOpen ? "items-stretch" : "items-center")}>
         <RailButton name="Sessions" label={<>Sessions <span className="text-faint">1–4</span></>} isOn={isSessionView(shown)} onClick={go(isSessionView(shown) ? shown : isSessionView(last) ? last : "inbox")}
           badge={asking > 0 ? <Badge tone="ask">{count(asking)}</Badge> : unread > 0 ? <Badge tone="new">{count(unread)}</Badge> : undefined}>
-          <Anim.LayoutGrid size={18} />
+          <Anim.LayoutGrid size={18} className="text-[#d97757]" />
         </RailButton>
-        {hasJira && <RailButton name="Tickets" label={<>Tickets <span className="text-faint">5</span></>} isOn={shown === "tickets"} onClick={go("tickets")}><Ticket /></RailButton>}
+        {hasJira && <RailButton name="Tickets" label={<>Tickets <span className="text-faint">5</span></>} isOn={shown === "tickets"} onClick={go("tickets")}><JiraLogo /></RailButton>}
         {hasJira && hasPipeline && (
           <RailButton name="Pipeline" label={<>Pipeline <span className="text-faint">6</span></>} isOn={shown === "pipeline"} onClick={go("pipeline")}
             badge={needsYou > 0 ? <Badge tone="ask">{count(needsYou)}</Badge> : agents.toRead > 0 ? <Badge tone="new">{count(agents.toRead)}</Badge> : agents.working > 0 ? <Badge tone="work">{count(agents.working)}</Badge> : undefined}>
-            <Workflow />
+            <Workflow className="text-[#a78bfa]" />
           </RailButton>
         )}
-        <RailButton name="Mail" label={<>Mail <span className="text-faint">8</span></>} isOn={shown === "mail"} onClick={go("mail")} badge={mailCount > 0 ? <Badge tone="new">{count(mailCount)}</Badge> : undefined}><Mail /></RailButton>
-        <RailButton name="Calendar" label={<>Calendar <span className="text-faint">9</span></>} isOn={shown === "calendar"} onClick={go("calendar")}><CalendarDays /></RailButton>
-        <RailButton name="SSH Center" label={<>SSH Center <span className="text-faint">7</span></>} isOn={shown === "ssh"} onClick={go("ssh")}><TerminalSquare /></RailButton>
-        <RailButton name="SQL" label={<>SQL <span className="text-faint">0</span></>} isOn={shown === "sql"} onClick={go("sql")}><Database /></RailButton>
+        <RailButton name="Mail" label={<>Mail <span className="text-faint">8</span></>} isOn={shown === "mail"} onClick={go("mail")} badge={mailCount > 0 ? <Badge tone="new">{count(mailCount)}</Badge> : undefined}><GmailLogo className="!h-[14px] !w-[19px]" /></RailButton>
+        <RailButton name="Calendar" label={<>Calendar <span className="text-faint">9</span></>} isOn={shown === "calendar"} onClick={go("calendar")}><CalendarLogo /></RailButton>
+        <RailButton name="SSH Center" label={<>SSH Center <span className="text-faint">7</span></>} isOn={shown === "ssh"} onClick={go("ssh")}><TerminalSquare className="text-[#4ade80]" /></RailButton>
+        <RailButton name="SQL" label={<>SQL <span className="text-faint">0</span></>} isOn={shown === "sql"} onClick={go("sql")}><Database className="text-[#60a5fa]" /></RailButton>
       </nav>
       <span className="flex-1" />
       <div className={cn("flex flex-col gap-1", isOpen ? "items-stretch" : "items-center")}>
