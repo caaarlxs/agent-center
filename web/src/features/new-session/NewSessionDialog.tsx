@@ -5,6 +5,7 @@
 // the first turn here, headless, and opens the conversation; "Open in Claude"
 // leaves it in a new session of the desktop app. `draft`: a task a session
 // suggested, started from its card (its folder and prompt, in a new worktree).
+// Without one, what you left here unsent comes back (new-draft.ts).
 import { GitBranch } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "@/lib/notify"
@@ -28,6 +29,9 @@ import { useModels } from "@/features/prompt/Settings"
 import { repoDot } from "@/features/session/state"
 import { Anim } from "@/components/icons/animated"
 import { useClientName } from "@/lib/sessions-client"
+import { DRAFT_MS, draftOf, keepDraft } from "@/features/conversation/drafts"
+import { keepDraftFiles, keptDraftFiles } from "@/features/prompt/draft-files"
+import { NEW_KEY, forgetNewDraft, keepSetup, newSetup } from "./new-draft"
 
 const DEFAULTS = { model: "claude-fable-5-1", effort: "high" } // the first prefs; Reset goes to the newest Fable
 const prefs = persistedStore("newPrefs", { mode: "auto", ...DEFAULTS })
@@ -93,6 +97,26 @@ function Folders({ root, onPick }: { root: string | null; onPick: (root: string)
 }
 
 // The prompt with its tools, the explanation and the two ways to start.
+// The draft left here: its files back in the box, and the text kept as you type and once more on closing.
+function useNewDraft(isKept: boolean) {
+  const { textInput } = usePromptInputController()
+  const { files, add } = usePromptInputAttachments()
+  const latest = useRef(textInput.value)
+  latest.current = textInput.value
+  const isDone = useRef(false) // sent: nothing to keep
+  useEffect(() => {
+    if (isKept && !files.length) void keptDraftFiles(NEW_KEY, DRAFT_MS).then(kept => kept.length && add(kept))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (!isKept) return
+    const timer = setTimeout(() => !isDone.current && keepDraft(NEW_KEY, textInput.value), 300)
+    return () => clearTimeout(timer)
+  }, [isKept, textInput.value])
+  useEffect(() => () => void (isKept && !isDone.current && keepDraft(NEW_KEY, latest.current)), [isKept])
+  return () => ((isDone.current = true), forgetNewDraft())
+}
+
 function Prompt({ root, draft, onClose }: { root: string | null; draft?: NewDraft; onClose: () => void }) {
   const where = useClientName()
   const chosen = prefs.use()
@@ -101,8 +125,11 @@ function Prompt({ root, draft, onClose }: { root: string | null; draft?: NewDraf
   const { files } = usePromptInputAttachments()
   const [isSending, setSending] = useState(false)
   const [isWhisper, setWhisper] = useState(false)
-  const [worktree, setWorktree] = useState(!!draft?.worktree)
+  const [worktree, setWorktree] = useState(draft ? !!draft.worktree : !!newSetup()?.worktree)
   useEffect(() => void hasWhisper().then(setWhisper), [])
+  const isKept = !draft
+  const done = useNewDraft(isKept)
+  useEffect(() => void (isKept && keepSetup(root, worktree)), [isKept, root, worktree])
   const hasContent = !!textInput.value.trim() || files.length > 0
   const launch = async (send: boolean) => {
     if (!root || isSending) return
@@ -112,6 +139,7 @@ function Prompt({ root, draft, onClose }: { root: string | null; draft?: NewDraf
       const prompt = await messageWith(`new-${crypto.randomUUID().slice(0, 8)}`, textInput.value.trim(), files)
       const isWorktree = send && worktree
       const res = await post<{ ok: boolean; id?: string }>("/api/new", { folder: root, prompt, send, ...chosen, worktree: isWorktree, worktreeName: isWorktree ? draft?.worktreeName : undefined, suggestion: send ? draft?.suggestion : undefined, tickets: send ? draft?.tickets : undefined })
+      if (isKept) done()
       onClose()
       if (res.id) (toast(isWorktree ? "Session created in a new worktree: Claude is working" : "Session created: Claude is working"), setTimeout(() => openSession(res.id!), 600))
       else toast("New session opened in Claude")
@@ -162,13 +190,13 @@ function Prompt({ root, draft, onClose }: { root: string | null; draft?: NewDraf
 }
 
 export function NewSessionDialog({ draft, onClose }: { draft?: NewDraft; onClose: () => void }) {
-  const [root, setRoot] = useState<string | null>(draft?.root ?? null)
+  const [root, setRoot] = useState<string | null>(draft ? (draft.root ?? null) : (newSetup()?.root ?? null))
   return (
     <Dialog open onOpenChange={o => !o && onClose()}>
       <DialogContent showCloseButton={false} className="gap-2.5 [&>*]:min-w-0">
         <DialogTitle className="mb-1">{draft?.tickets?.length ? `Start from ${draft.tickets.join(", ")}` : draft?.suggestion ? "Start the suggested task" : "New session"}</DialogTitle>
         <Folders root={root} onPick={setRoot} />
-        <PromptInputProvider initialInput={draft?.prompt ?? ""}>
+        <PromptInputProvider initialInput={draft ? (draft.prompt ?? "") : draftOf(NEW_KEY)} onFilesChange={draft ? undefined : files => void keepDraftFiles(NEW_KEY, files)}>
           <Prompt root={root} draft={draft} onClose={onClose} />
         </PromptInputProvider>
       </DialogContent>
