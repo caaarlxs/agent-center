@@ -48,7 +48,12 @@ const widthOf = (isOpen: boolean) => (isOpen ? OPEN_W : RAIL_W)
 // (its place in the layout stays), with names, and folds back when it closes.
 const limitsDetail = createStore(false)
 const DETAIL_W = "300px"
-const useWide = () => railOpen.use() || limitsDetail.use()
+// Both hooks always, in the same order: an `||` would skip the second one when the first is true.
+const useWide = () => {
+  const isOpen = railOpen.use()
+  const isDetail = limitsDetail.use()
+  return isOpen || isDetail
+}
 
 // The look of a rail button, folded (an icon) or open (the icon and its name).
 export const railLook = (isOpen: boolean, isOn = false) =>
