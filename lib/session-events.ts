@@ -43,7 +43,16 @@ export async function sessionEvents(ids: string[], lead: string): Promise<Respon
   const streamOf = (id: string) => () => readFile(join(CENTER_DIR, "stream", `${id}.json`), "utf8").then(t => t.replace(/\n/g, " "), () => "null")
   // A beat: told only when whether a turn runs changed.
   const beat = async (id: string) => {
-    const busy = await readFile(join(CENTER_DIR, "alive", `${id}.json`), "utf8").then(t => String(JSON.parse(t).busy), () => null)
+    // Read while the mod writes it, the file can be half there: skip that
+    // beat (a throw here ended the whole server).
+    const busy = await readFile(join(CENTER_DIR, "alive", `${id}.json`), "utf8").then(t => {
+      try {
+        return String(JSON.parse(t).busy)
+      } catch {
+        return undefined
+      }
+    }, () => null)
+    if (busy === undefined) return
     if (busy !== lastBusy) (lastBusy = busy), tell("bridge")
   }
 
