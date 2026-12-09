@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { isModelQuestion, isTrusted, lastLink, trust } from "../lib/terminal"
+import { isModelQuestion, isTrusted, lastLink, readRemote, trust } from "../lib/terminal"
 
 describe("isTrusted", () => {
   test("counts only the folder's own answer, not a trusted parent's", async () => {
@@ -66,4 +66,17 @@ test("Claude Code's question before it switches model mid-conversation, and noth
   expect(isModelQuestion(asking.replace("❯ 1. Yes", "  1. Yes").replace("    2. No", "  ❯ 2. No"))).toBe(false) // Enter would go back
   expect(isModelQuestion("❯ /model haiku\n  ⎿  Set model to Haiku 5.5")).toBe(false)
   expect(isModelQuestion("❯ Switch model? asked in a message, as text")).toBe(false)
+})
+
+describe("readRemote", () => {
+  test("keeps the sessions with a link, and reads a broken or missing file as none", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ac-remote-"))
+    const file = join(dir, "remote.json")
+    const id = "8e3aff81-34bd-4286-a55a-863d5dd56714"
+    await writeFile(file, JSON.stringify({ [id]: "https://claude.ai/code/session_x", "not-an-id": "u", [id.replace("8e", "9e")]: 3 }))
+    expect(await readRemote(file)).toEqual([[id, "https://claude.ai/code/session_x"]])
+    await writeFile(file, '{"' + id + '": "half')
+    expect(await readRemote(file)).toEqual([])
+    expect(await readRemote(join(dir, "missing.json"))).toEqual([])
+  })
 })

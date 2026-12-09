@@ -25,6 +25,7 @@ import { mkdir, readFile, rename, writeFile, chmod } from "node:fs/promises"
 import { join } from "node:path"
 import { isBusy, status } from "./bridge"
 import { HOME, MODES, STATE_DIR, settings } from "./config"
+import { writeJsonAtomic } from "./files"
 import { claudeBinary, running } from "./launch"
 import { claudeEnv, exec } from "./proc"
 
@@ -101,11 +102,12 @@ async function isIdle(id: string) {
 
 // Ends the session nobody used for longest, to make room. False: none can go.
 async function makeRoom() {
+  await loadRemote()
   const idle = (await liveSessions()).filter(s => !s.attached && !remote.has(s.id)).sort((a, b) => a.activityAt - b.activityAt)
   for (const s of idle) {
     if (!(await isIdle(s.id))) continue
     await tmux(["kill-session", "-t", nameOf(s.id)])
-    remote.delete(s.id)
+    dropRemote(s.id)
     console.log(`terminal: ended ${s.id} to make room`)
     return true
   }
@@ -274,6 +276,29 @@ export async function renameLive(id: string, title: string) {
 // (Disconnect / Show QR code / Continue).
 
 const remote = new Map<string, string>() // session → its claude.ai/code link
+// Kept on disk as well: a restart of the board (an update, a crash, the Mac's
+// login) would forget which sessions have it on, and the idle reaper would
+// then end them, cutting the phone off. Read once, before its first use.
+export const REMOTE_FILE = join(STATE_DIR, "remote.json")
+// The sessions the file says have it on; a broken or missing file: none.
+export const readRemote = (file: string): Promise<[string, string][]> =>
+  readFile(file, "utf8").then(
+    t => Object.entries(JSON.parse(t) as Record<string, unknown>).flatMap(([id, url]) => (isId(id) && typeof url === "string" ? [[id, url] as [string, string]] : [])),
+    () => [],
+  ).catch(() => [])
+// Only those still running: a session ended meanwhile (the Mac restarted) has
+// lost it, and starts again without it.
+let loaded: Promise<void> | null = null
+const loadRemote = () =>
+  (loaded ??= (async () => {
+    const live = new Set((await liveSessions()).map(s => s.id))
+    const saved = await readRemote(REMOTE_FILE)
+    for (const [id, url] of saved) if (live.has(id) && !remote.has(id)) remote.set(id, url)
+    if (saved.some(([id]) => !live.has(id))) await saveRemote()
+  })().catch(() => {}))
+const saveRemote = () => writeJsonAtomic(REMOTE_FILE, Object.fromEntries(remote)).catch(() => {})
+const setRemote = (id: string, url: string) => (remote.set(id, url), void saveRemote())
+const dropRemote = (id: string) => remote.delete(id) && void saveRemote()
 const LINK = /https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/g
 const MENU = "Disconnect this session"
 const ON_HINT = "Disconnect Remote Control"
@@ -311,7 +336,8 @@ async function probe(id: string) {
 
 // The session's link while Remote Control is on, else null.
 export async function remoteOf(id: string) {
-  if (remote.has(id) && !(await isLive(id))) remote.delete(id)
+  await loadRemote()
+  if (remote.has(id) && !(await isLive(id))) dropRemote(id)
   return remote.get(id) ?? null
 }
 
@@ -319,6 +345,7 @@ export type Remote = { ok: true; url: string | null } | { ok: false; error: stri
 
 // Turns Remote Control on: starts the session with it, or types it in.
 export async function remoteOn(id: string, folder: string, mode?: string | null, name?: string | null): Promise<Remote> {
+  await loadRemote()
   if (!isId(id)) return { ok: false, error: "not a session id" }
   if (await isLive(id)) {
     if (isBusy(await status(id))) return { ok: false, error: "It is working: turn Remote Control on when the turn ends" }
@@ -331,7 +358,7 @@ export async function remoteOn(id: string, folder: string, mode?: string | null,
     await Bun.sleep(500)
     if (!(await probe(id))) return { ok: false, error: "Remote Control did not turn on: open the session to see why" }
     const url = lastLink(screen)
-    remote.set(id, url ?? "")
+    setRemote(id, url ?? "")
     return { ok: true, url }
   }
   const started = await start(id, folder, ["--resume", id, ...(mode && MODES.includes(mode) ? ["--permission-mode", mode] : []), name ? `--remote-control=${name}` : "--remote-control"])
@@ -340,17 +367,18 @@ export async function remoteOn(id: string, folder: string, mode?: string | null,
     return { ok: false, error: why[started.reason] }
   }
   const url = lastLink((await waitScreen(id, s => s.includes("is active") && lastLink(s) !== null, 20_000)) ?? "")
-  remote.set(id, url ?? "")
+  setRemote(id, url ?? "")
   return { ok: true, url }
 }
 
 // Turns Remote Control off: the command again, then Disconnect in its menu.
 export async function remoteOff(id: string): Promise<Remote> {
+  await loadRemote()
   if (!isId(id)) return { ok: false, error: "not a session id" }
-  if (!(await isLive(id))) return remote.delete(id), { ok: true, url: null }
+  if (!(await isLive(id))) return dropRemote(id), { ok: true, url: null }
   if (isBusy(await status(id))) return { ok: false, error: "It is working: turn Remote Control off when the turn ends" }
   const { isOn } = await typeCommand(id)
-  if (!isOn) return await eraseCommand(id), remote.delete(id), { ok: true, url: null }
+  if (!isOn) return await eraseCommand(id), dropRemote(id), { ok: true, url: null }
   await keys(id, "Enter")
   if (!(await waitScreen(id, s => s.includes(MENU), 6000))) return { ok: false, error: "Remote Control did not answer: open the session to see why" }
   // The menu opens on Continue, two rows below Disconnect.
@@ -359,18 +387,19 @@ export async function remoteOff(id: string): Promise<Remote> {
   await keys(id, "Enter")
   await Bun.sleep(800)
   if (await probe(id)) return { ok: false, error: "Remote Control is still on: open the session to turn it off there" }
-  remote.delete(id)
+  dropRemote(id)
   return { ok: true, url: null }
 }
 
 // Ends the sessions nobody used for IDLE_MS (see above).
 async function reap() {
+  await loadRemote()
   const now = Date.now()
   for (const s of await liveSessions()) {
     if (s.attached || remote.has(s.id) || now - s.activityAt < IDLE_MS) continue
     if (!(await isIdle(s.id))) continue
     await tmux(["kill-session", "-t", nameOf(s.id)])
-    remote.delete(s.id)
+    dropRemote(s.id)
     console.log(`terminal: ended ${s.id}, idle for ${Math.round((now - s.activityAt) / 60_000)} min`)
   }
 }
