@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest"
-import { closesPanel } from "./outside"
+import { closedBySidebar, closesPanel } from "./outside"
 
 const at = (html: string, pick: string) => {
   document.body.innerHTML = html
@@ -25,5 +25,13 @@ describe("closesPanel", () => {
     expect(closesPanel(at('<div data-panel><p>chat</p></div>', "p"))).toBe(false)
     expect(closesPanel(at('<aside data-sidebar><p>x</p></aside>', "p"))).toBe(false)
     expect(closesPanel(at('<div role="dialog"><p>x</p></div>', "p"))).toBe(false)
+  })
+})
+
+describe("closedBySidebar", () => {
+  it("closes it on any press in the sidebar, its buttons too", () => {
+    expect(closedBySidebar(at('<aside data-sidebar><nav><button><svg><path/></svg></button></nav></aside>', "path"))).toBe(true)
+    expect(closedBySidebar(at('<aside data-sidebar><p>x</p></aside>', "p"))).toBe(true)
+    expect(closedBySidebar(at('<main><button>x</button></main>', "button"))).toBe(false)
   })
 })

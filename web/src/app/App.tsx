@@ -26,7 +26,7 @@ import { SearchPalette } from "@/features/search/SearchPalette"
 import { PanelSlot } from "@/features/session/PanelSlot"
 import { nextAfter, waitingOf } from "@/features/session/waiting"
 import { openNow, openSession, useOpenSession } from "./open-session"
-import { closesPanel } from "./outside"
+import { closedBySidebar, closesPanel } from "./outside"
 import { useAlerts } from "@/features/alerts/useAlerts"
 import { Dialogs } from "./Dialogs"
 import { PetLayer } from "@/features/pets/PetLayer"
@@ -97,7 +97,8 @@ function useLinksOutside() {
 // A press on empty space outside the panel closes it, and does nothing else.
 // A press on anything with its own action (a button, a link, another card,
 // a note, a toast's close) does that action and the panel stays; the
-// sidebar, menus, dialogs and the search palette keep it too (outside.ts).
+// menus, dialogs and the search palette keep it too; a press in the sidebar
+// closes it and still acts (outside.ts).
 // A press on a dialog's backdrop is the dialog's: it closes the dialog, and
 // the panel behind it stays.
 function useCloseOnOutside(isOpen: boolean) {
@@ -105,7 +106,9 @@ function useCloseOnOutside(isOpen: boolean) {
     if (!isOpen) return
     const swallow = (e: Event) => (e.preventDefault(), e.stopPropagation())
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0 || !(e.target instanceof Element) || !closesPanel(e.target)) return
+      if (e.button !== 0 || !(e.target instanceof Element)) return
+      if (closedBySidebar(e.target)) return void openSession(null)
+      if (!closesPanel(e.target)) return
       swallow(e) // no mousedown follows: no drag, no focus
       window.addEventListener("click", swallow, { capture: true, once: true })
       setTimeout(() => window.removeEventListener("click", swallow, true), 600)

@@ -11,7 +11,7 @@
 // while you read further up; a line marks where each day starts, and a map
 // beside a long one shows where your messages, questions and failures are.
 import { ArrowDown, ChevronDown, ChevronRight, Download, FileText, FlaskConical, GitFork, Globe, ListChecks, ListTree, Square, Terminal, Bot, Wrench } from "lucide-react"
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { toast } from "@/lib/notify"
 import { FileIcon } from "@/components/common/FileIcon"
 import { Button } from "@/components/ui/button"
@@ -47,6 +47,7 @@ import { type Pending, deliveredOf, dropPending, leftOutbox, stampOf, takenBack,
 import { composerHint, composerQuote, reply, takeBack } from "./send"
 import { dialogAnswer, linesText, nameOf, partsOf, quoteOf } from "./text"
 import { type Suggestions, useConversation } from "./useConversation"
+import { followsAfter, movesUp } from "./follow"
 import { Anim } from "@/components/icons/animated"
 import { useIsDots } from "@/lib/board-style"
 import { useClientName } from "@/lib/sessions-client"
@@ -761,10 +762,21 @@ export function ConversationView({ sessionId, card: session, bridge }: { session
     else if (prevLast.current && lastKey !== prevLast.current) setHasNew(true)
     prevLast.current = lastKey
   }, [lastKey, shown, waiting.length, isLoaded, writing])
+  // Any move up stops following at once (follow.ts): answers redraw it
+  // about 30 times a second, each one pulling you back down otherwise.
+  const lastTop = useRef(0)
   const onScroll = () => {
     const el = box.current!
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+    stick.current = followsAfter(stick.current, el, lastTop.current)
+    lastTop.current = el.scrollTop
     if (stick.current) setHasNew(false)
+  }
+  const onMove = (e: { deltaY?: number; key?: string; shiftKey?: boolean }) => {
+    if (movesUp(e)) stick.current = false
+  }
+  // The scroll bar: pressed, it stops following until you reach the end.
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.target === box.current) stick.current = false
   }
   // Earlier messages go on top; what you were reading stays in place.
   const earlier = async () => {
@@ -785,7 +797,7 @@ export function ConversationView({ sessionId, card: session, bridge }: { session
       <div className="relative flex min-h-0 flex-1 flex-col">
       <ConversationMap box={box} />
       <SelectionMenu box={box} onSideChat={text => setForking({ key: null, text: `${quoteOf(text)}\n\n` })} onReply={text => composerQuote.set({ id: sessionId, text: quoteOf(text) })} />
-      <div ref={box} onScroll={onScroll} className="relative flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pt-[18px] pb-3 max-[860px]:px-3.5 max-[860px]:pt-3.5 max-[860px]:pb-2.5">
+      <div ref={box} onScroll={onScroll} onWheel={onMove} onKeyDown={onMove} onPointerDown={onPointerDown} className="relative flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pt-[18px] pb-3 max-[860px]:px-3.5 max-[860px]:pt-3.5 max-[860px]:pb-2.5">
         {!isLoaded && !error && (
           <div className="flex flex-col gap-3">
             <i className="skeleton block h-[52px] rounded-[9px]" /><i className="skeleton block h-9 w-[70%] self-end rounded-[9px]" /><i className="skeleton block h-[52px] rounded-[9px]" />
