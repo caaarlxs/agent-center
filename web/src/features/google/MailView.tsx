@@ -276,26 +276,42 @@ function MailFrame({ html, showImages }: { html: string; showImages: boolean }) 
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(120)
   const csp = `default-src 'none'; style-src 'unsafe-inline' ${showImages ? "https: http:" : ""}; font-src ${showImages ? "https: data:" : "data:"}; img-src data: ${location.origin} ${showImages ? "https: http:" : ""}`
-  const doc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><style>html,body{height:auto!important;min-height:0!important;overflow:hidden}body{display:flow-root}html,body{margin:0;padding:0;background:#fff;color:#1c1c1a;font:14px/1.5 -apple-system,system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:2px solid #ddd;color:#555}</style></head><body>${html}</body></html>`
+  // Mail is drawn light, as Gmail draws it: a message's own rules for a dark
+  // system (prefers-color-scheme: dark) would turn its text pale on the white
+  // page, so they never apply here, nor its color-scheme meta.
+  const light = html
+    .replace(/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi, "(max-width: 0px)")
+    .replace(/<meta[^>]+name=["']?(?:color-scheme|supported-color-schemes)["']?[^>]*>/gi, "")
+  const doc = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><style>:root{color-scheme:light}html,body{height:auto!important;min-height:0!important;overflow:hidden}body{display:flow-root}html,body{margin:0;padding:0;}body{padding:18px 22px!important;box-sizing:border-box}html,body{background:#fff;color:#1c1c1a;font:14px/1.5 -apple-system,system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:2px solid #ddd;color:#555}</style></head><body>${light}</body></html>`
   // Its height is that of the message's body, measured when it loads and when
   // what it shows changes size (an image arriving), never from its own height:
   // a message sized to its window (height:100%) would grow it without end.
   const observer = useRef<ResizeObserver | null>(null)
   const fit = () => {
     const d = ref.current?.contentDocument
-    if (!d?.body) return
+    if (!d?.body || d.URL !== "about:srcdoc") return // not the message yet (about:blank)
     const measure = () => {
       const h = Math.min(20_000, Math.max(60, Math.ceil(d.body.getBoundingClientRect().height)))
       setHeight(old => (Math.abs(old - h) > 1 ? h : old))
     }
     measure()
+    // Watched from the frame's own window: one of this page cannot see into it.
+    const RO = (d.defaultView as (Window & typeof globalThis) | null)?.ResizeObserver
+    if (!RO) return
     observer.current?.disconnect()
-    observer.current = new ResizeObserver(measure)
+    observer.current = new RO(measure)
     observer.current.observe(d.body)
   }
-  useEffect(() => () => observer.current?.disconnect(), [])
+  // A message often loads before React listens for it: measured on its load,
+  // and on a few beats after it shows (images, fonts), whichever comes first.
+  useEffect(() => {
+    const frame = ref.current
+    frame?.addEventListener("load", fit)
+    const beats = [0, 100, 300, 800, 2000].map(ms => setTimeout(fit, ms))
+    return () => (frame?.removeEventListener("load", fit), beats.forEach(clearTimeout), observer.current?.disconnect())
+  }, [html, showImages]) // eslint-disable-line react-hooks/exhaustive-deps
   // The frame is white as mail expects; its corners and edge go with the card.
-  return <iframe ref={ref} title="Message" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} onLoad={fit} className="w-full rounded-md border-0 bg-white" style={{ height }} />
+  return <iframe ref={ref} title="Message" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} className="w-full rounded-md border-0 bg-white [color-scheme:light]" style={{ height }} />
 }
 
 function ReplyBox({ t, me, mode, onClose, onSent }: { t: Thread; me: string; mode: "reply" | "all"; onClose: () => void; onSent: () => void }) {
