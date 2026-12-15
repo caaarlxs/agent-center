@@ -32,9 +32,11 @@ export const MOD_PROTOCOL = Number(
 // "no-mod": the session worked lately (its hook says so) but its mod gave no
 // sign since: it runs without it (a Claude desktop too old for mods, or a
 // session opened before the mod was installed). "old-mod": it runs an older
-// one, which may not know what the board asks.
-export function blockerOf(mod: { lastSeen: number | null; version: number }, activeAt: number | null, protocol: number, now: number): Blocker {
-  if (activeAt !== null && now - activeAt < RECENT_MS && (mod.lastSeen === null || mod.lastSeen < activeAt - BEAT_SLACK_MS)) return "no-mod"
+// one, which may not know what the board asks. A mod whose last beat said a
+// turn runs is not missing: it does not beat while a tool runs (a long
+// command, a subagent), and the session's hooks go on meanwhile.
+export function blockerOf(mod: { lastSeen: number | null; version: number; busy?: boolean | null }, activeAt: number | null, protocol: number, now: number): Blocker {
+  if (activeAt !== null && now - activeAt < RECENT_MS && !mod.busy && (mod.lastSeen === null || mod.lastSeen < activeAt - BEAT_SLACK_MS)) return "no-mod"
   if (mod.lastSeen !== null && mod.version < protocol) return "old-mod"
   return null
 }
