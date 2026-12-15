@@ -25,6 +25,23 @@ describe("isListed", () => {
   })
 })
 
+describe("the scratchpad", () => {
+  const written = (path: string) => isListed({ path, source: "written", at: 0 })
+  const LONG = "/private/tmp/claude-501/-Users-x-repo/8e3aff81-34bd-4286-a55a-863d5dd56714"
+  test("its documents are listed, in either form of its path", () => {
+    expect(written(`${LONG}/scratchpad/informe.md`)).toBe(true)
+    expect(written("/private/tmp/claude-501/s/887613128421/scratchpad/charts/sales.png")).toBe(true)
+    expect(written("/tmp/claude-501/s/887613128421/scratchpad/informe.md")).toBe(true)
+    expect(isMade({ path: `${LONG}/scratchpad/informe.md`, source: "mentioned", at: 1000 }, 1000)).toBe(true)
+  })
+  test("its code and notes, and the rest of /tmp, stay out", () => {
+    expect(written(`${LONG}/scratchpad/run.py`)).toBe(false)
+    expect(written(`${LONG}/scratchpad/.claude/plan.md`)).toBe(false)
+    expect(written(`${LONG}/tasks/out.txt`)).toBe(false)
+    expect(written("/tmp/scratchpad/out.md")).toBe(false)
+  })
+})
+
 describe("isMade", () => {
   test("lists a document the session only named when it changed around then or after: one a script made", () => {
     const named = { path: "/r/pendientes.html", source: "mentioned" as const, at: 1_000_000_000 }

@@ -120,8 +120,12 @@ async function refsOf(ids: string[]) {
 // first. Its code and its notes stay out (the Changes tab lists them).
 const GIVEN = new Set<FileRef["source"]>(["sent", "artifact"])
 const DOCUMENT = /\.(html?|md|markdown|pdf|csv|tsv|txt|docx?|xlsx?|pptx?|odt|rtf|png|jpe?g|gif|webp|svg)$/i
-const NOTES = /^(?:\/private)?\/tmp\/|\/\.claude\//
-const isDocument = (path: string) => DOCUMENT.test(path) && !NOTES.test(path)
+const TEMP = /^(?:\/private)?\/tmp\//
+const NOTES = /\/\.claude\//
+// Claude Code's scratchpad, in /tmp too: a session leaves there the documents
+// it makes for you that have no place of their own, so they are listed.
+const SCRATCHPAD = /^(?:\/private)?\/tmp\/claude-\d+\/(?:[^/]+\/)*scratchpad\//
+const isDocument = (path: string) => DOCUMENT.test(path) && !NOTES.test(path) && (!TEMP.test(path) || SCRATCHPAD.test(path))
 export const isListed = (f: FileRef) => GIVEN.has(f.source) || (f.source === "written" && isDocument(f.path))
 // A document the session only named (a script of its made it, then it linked
 // it): listed when it changed around the time it was named, or after. An old
