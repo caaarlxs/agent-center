@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { endingIn, isListed, isMade } from "../lib/session-files"
+import { HOME } from "../lib/config"
+import { endingIn, isListed, isMade, mentions, placesOf } from "../lib/session-files"
 
 describe("endingIn", () => {
   test("finds a file named by a path relative to a folder above the session's", () => {
@@ -49,5 +50,16 @@ describe("isMade", () => {
     expect(isMade(named, named.at + 3_600_000)).toBe(true)
     expect(isMade(named, named.at - 86_400_000)).toBe(false) // an old README it only quoted
     expect(isMade({ ...named, path: "/r/src/app.ts" }, named.at)).toBe(false)
+  })
+})
+
+describe("what an answer names", () => {
+  test("paths in backticks, absolute, ~/ or relative, and link targets; never a URL", () => {
+    expect(mentions("Lo he escrito en `compliance/iso/2026-12-15 Informe.pdf` y `~/x/a.md`, mira [esto](docs/b.html) y `https://a.com/c.pdf`")).toEqual(["compliance/iso/2026-12-15 Informe.pdf", "~/x/a.md", "docs/b.html"])
+  })
+  test("a relative path is looked for from the session's folder and each one above it, up to home", () => {
+    const home = HOME
+    expect(placesOf("compliance/a.pdf", `${home}/deale/compliance/ev`)).toEqual([`${home}/deale/compliance/ev/compliance/a.pdf`, `${home}/deale/compliance/compliance/a.pdf`, `${home}/deale/compliance/a.pdf`, `${home}/compliance/a.pdf`])
+    expect(placesOf("/abs/a.pdf", `${home}/deale`)).toEqual(["/abs/a.pdf"])
   })
 })

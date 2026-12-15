@@ -7,7 +7,7 @@
 // it adds.
 
 import { stat, writeFile } from "node:fs/promises"
-import { basename, extname, isAbsolute, resolve } from "node:path"
+import { basename, dirname, extname, isAbsolute, resolve } from "node:path"
 import { HOME } from "./config"
 import { readAppended } from "./files"
 import { transcriptPath } from "./transcript"
@@ -43,10 +43,10 @@ function note(scan: Scan, raw: unknown, source: FileRef["source"], at: number, u
   scan.files.set(path, { path, source, at: Math.max(at, old?.at ?? 0), url: url ?? old?.url })
 }
 
-// Paths in an answer: in backticks (absolute or ~/), or as a link target.
-function mentions(text: string) {
+// Paths in an answer: in backticks (absolute, ~/ or relative), or as a link target.
+export function mentions(text: string) {
   const out: string[] = []
-  for (const m of text.matchAll(/`((?:~|\/)[^`\n]{1,300}?\.[A-Za-z0-9]{1,8})`/g)) out.push(m[1]!)
+  for (const m of text.matchAll(/`([^`\n\s][^`\n]{0,299}?\.[A-Za-z0-9]{1,8})`/g)) if (!/^[a-z][\w+.-]*:/i.test(m[1]!)) out.push(m[1]!)
   for (const m of text.matchAll(/\]\(([^)\s]{1,300}?\.[A-Za-z0-9]{1,8})(?::\d+)?\)/g)) {
     if (/^[a-z]+:/i.test(m[1]!)) continue
     try {
@@ -54,6 +54,21 @@ function mentions(text: string) {
     } catch {
       out.push(m[1]!) // a stray % in the link: keep it as written
     }
+  }
+  return out
+}
+
+// Where a path an answer names may be: as it is when absolute or ~/; a
+// relative one, from the session's folder then each folder above it (to the
+// home folder): Claude names it from the project's root while the session
+// sits in a folder below. Only one that exists is ever listed.
+export function placesOf(raw: string, cwd: string) {
+  const p = raw.trim()
+  if (isAbsolute(p) || p.startsWith("~/") || !cwd) return [p]
+  const out: string[] = []
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    out.push(resolve(dir, p))
+    if (dir === HOME || dir === dirname(dir) || !dir.startsWith(HOME) || out.length >= 8) break
   }
   return out
 }
@@ -73,7 +88,7 @@ function ingest(scan: Scan, chunk: string) {
     const content = row.message?.content
     if (!Array.isArray(content)) continue
     for (const b of content) {
-      if (row.type === "assistant" && b?.type === "text") for (const p of mentions(String(b.text ?? ""))) note(scan, p, "mentioned", at)
+      if (row.type === "assistant" && b?.type === "text") for (const p of mentions(String(b.text ?? ""))) for (const c of placesOf(p, scan.cwd)) note(scan, c, "mentioned", at)
       if (b?.type === "tool_use") {
         const input = b.input ?? {}
         if (b.name === "SendUserFile") for (const f of input.files ?? []) note(scan, f, "sent", at)
