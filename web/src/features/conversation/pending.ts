@@ -58,13 +58,18 @@ export const leftOutbox = (mine: Pending[], queued: Bridge["queued"], now = Date
 // A session that runs without the bridge mod never takes it; one at Claude's
 // cap of sessions is not woken in the background.
 export type Stamp = { text: string; isBad: boolean }
-export function stampOf(p: Pending, bridge: Bridge | null, isWorking: boolean, now = Date.now()): Stamp {
+// `where`: the place sessions open in ("Claude" desktop, or "Terminal" / "iTerm").
+export function stampOf(p: Pending, bridge: Bridge | null, isWorking: boolean, now = Date.now(), where = "Claude"): Stamp {
   const refused = bridge?.failed.find(f => f.id === p.id)
   // After a stop, Claude Code takes nothing from the board until someone writes in the session; then the server queues it again.
   if (refused && /\bstopped\b/i.test(refused.reason) && now - p.at < RETRY_WITHIN_MS) return { text: "Held: the session was stopped. It goes once someone writes in it", isBad: false }
   if (refused) return { text: `Could not deliver: ${refused.reason}`, isBad: true }
-  if (bridge?.blocker === "no-mod")
-    return { text: `This session runs without the bridge mod${bridge.cliVersion ? ` (Claude Code ${bridge.cliVersion})` : ""}: update Claude desktop, then close the session and open it again`, isBad: true }
+  if (bridge?.blocker === "no-mod") {
+    const without = `This session runs without the bridge mod${bridge.cliVersion ? ` (Claude Code ${bridge.cliVersion})` : ""}`
+    // Without Claude desktop the mod is Claude Code's own plugin: off or removed there.
+    const fix = where === "Claude" ? "update Claude desktop, then close the session and open it again" : "check that the agent-center-bridge plugin is on in Claude Code (/plugin), then end the session and start it again"
+    return { text: `${without}: ${fix}`, isBad: true }
+  }
   if (bridge?.wake?.untrusted) return { text: "Claude does not trust this session's folder: open it in Claude and accept", isBad: true }
   if (bridge?.wake?.atCap && !bridge.isOpen)
     return { text: "Claude is at its limit of open sessions for this Mac's memory and did not wake it: write it in Claude, or close sessions you are not using", isBad: true }

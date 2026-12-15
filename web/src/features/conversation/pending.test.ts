@@ -57,6 +57,12 @@ describe("stampOf", () => {
     })
   })
 
+  it("without Claude desktop, points at Claude Code's plugin instead", () => {
+    expect(stampOf(p("a"), bridge({ blocker: "no-mod", cliVersion: "2.1.0" }), false, Date.now(), "iTerm").text).toBe(
+      "This session runs without the bridge mod (Claude Code 2.1.0): check that the agent-center-bridge plugin is on in Claude Code (/plugin), then end the session and start it again",
+    )
+  })
+
   it("says Claude is at its cap only while the session is closed", () => {
     const wake = { tries: 1, untrusted: false, atCap: true, isOver: false }
     expect(stampOf(p("a"), bridge({ wake }), false).text).toMatch(/^Claude is at its limit/)

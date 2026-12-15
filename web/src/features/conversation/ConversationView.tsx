@@ -468,8 +468,8 @@ function PermissionCard({ sessionId, permission }: { sessionId: string; permissi
 }
 
 function PendingMessage({ p, sessionId, bridge, isWorking }: { p: Pending; sessionId: string; bridge: Bridge | null; isWorking: boolean }) {
-  const stamp = stampOf(p, bridge, isWorking)
   const where = useClientName()
+  const stamp = stampOf(p, bridge, isWorking, Date.now(), where)
   return (
     <div className="flex max-w-[88%] flex-col items-end gap-[3px] self-end">
       <Bubble text={p.text} isPending />
