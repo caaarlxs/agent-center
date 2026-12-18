@@ -13,6 +13,7 @@ import { toast } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Toaster } from "@/components/ui/sonner"
+import { toastsOn } from "@/lib/notify"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { lazyView } from "@/lib/lazy-view"
 import { get, post } from "@/lib/api"
@@ -49,13 +50,18 @@ import { ContextMenu } from "@/features/context-menu/ContextMenu"
 // The design system's page (/design), with every example: never in the board's download.
 const DesignSystem = lazyView(() => import("@/design/DesignSystem").then(m => m.DesignSystem))
 
+// The notes at the bottom (toasts): only when Setup turns them on.
+function Notes() {
+  return toastsOn.use() === "on" ? <Toaster /> : null
+}
+
 export function App() {
   if (location.pathname.replace(/\/$/, "").endsWith("/design")) return <DesignSystem />
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider delayDuration={300}>
         <Board />
-        <Toaster />
+        <Notes />
         <Lightbox />
         <ContextMenu />
       </TooltipProvider>

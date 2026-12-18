@@ -7,7 +7,7 @@
 // report. It opens by itself, on Setup, while a required step is missing.
 import { Bell, Check, Mail, ChevronLeft, ChevronRight, LifeBuoy, Palette, Ticket as TicketIcon, Wrench, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { toast } from "@/lib/notify"
+import { setToasts, toast, toastsOn } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
@@ -328,6 +328,7 @@ function Alerts() {
   const notifyState = notify.use()
   const isShaking = shake.use() === "on"
   const isToasting = sessionToasts.use() === "on"
+  const isNotes = toastsOn.use() === "on"
   const isReminding = meetingReminders.use() === "on"
   const isGoogle = !!google.use()?.connected
   return (
@@ -344,10 +345,14 @@ function Alerts() {
         actions={<Button variant={isShaking ? "outline" : "default"} onClick={() => shake.set(isShaking ? "off" : "on")}>{isShaking ? "Turn off" : "Turn on"}</Button>}>
         <p className={text}>A card that asks you something or waits for your approval gives a short shake every few seconds, faster the longer it waits. Turned off, it stays still and only its colour and the time it has waited tell you.</p>
       </Row>
-      <Row title="Session notes" need="Preference" isDone={isToasting} state={isToasting ? <Done label="On" /> : <Todo label="Off" />}
+      <Row title="Notes on screen" need="Preference" isDone={isNotes} state={isNotes ? <Done label="On" /> : <Todo label="Off" />}
+        actions={<Button variant={isNotes ? "outline" : "default"} onClick={() => setToasts(!isNotes)}>{isNotes ? "Turn off" : "Turn on"}</Button>}>
+        <p className={text}>Notes at the bottom of the board: what just happened, errors, Undo, a session that finished or asks you something, a meeting about to start. Turned off, none shows.</p>
+      </Row>
+      {isNotes && <Row title="Session notes" need="Preference" isDone={isToasting} state={isToasting ? <Done label="On" /> : <Todo label="Off" />}
         actions={<Button variant={isToasting ? "outline" : "default"} onClick={() => sessionToasts.set(isToasting ? "off" : "on")}>{isToasting ? "Turn off" : "Turn on"}</Button>}>
         <p className={text}>A note at the bottom left, with Open, when a session finishes its turn or asks you something. It skips a session that only finished while you write. Turned off, its card still flashes and L opens it.</p>
-      </Row>
+      </Row>}
       {isGoogle && (
         <Row title="Meeting reminders" need="Preference" isDone={isReminding} state={isReminding ? <Done label="On" /> : <Todo label="Off" />}
           actions={<Button variant={isReminding ? "outline" : "default"} onClick={() => meetingReminders.set(isReminding ? "off" : "on")}>{isReminding ? "Turn off" : "Turn on"}</Button>}>
