@@ -12,7 +12,7 @@ import { retryingOf } from "./retrying"
 import { sessionSaying } from "./saying"
 import { accountLimits } from "./limits"
 import { canRunCommands } from "./commands"
-import { installedModels } from "./models"
+import { installed } from "./models"
 import { freshness } from "./freshness"
 import { memoryNow, memoryOf } from "./memory"
 import { readDesktop, type DesktopIndex } from "./desktop"
@@ -319,7 +319,7 @@ export async function snapshot() {
     limits: accountLimits(built.map(c => c.bridge.limits)),
     uploadsBytes: await folderSize(),
     canRunCommands: canRunCommands(),
-    models: await installedModels(), // the newest of each family Claude desktop ships
+    ...(await installed().then(i => ({ models: i.models, olderModels: i.older }))), // the newest of each family Claude Code knows, and the one before
     memory: { total: visible.reduce((sum, c) => sum + (c.memory?.total ?? 0), 0), pressure: memory.pressure },
     features: { organizer, pipeline: isPipelineOn() },
     pipelines: await pipelines(),

@@ -9,9 +9,13 @@ import { transcriptPath } from "./transcript"
 
 const WINDOW = 1_000_000 // every current model has a 1M-token context window
 
-// $ per million tokens (Claude API list prices, cached 2026-10-06).
+// $ per million tokens (Claude API list prices, cached 2026-12-10).
 // read: cache read; cache writes are 1.25x input (5 min) or 2x (1 hour).
+// The newest of each family first: a newer one costs as it.
 const PRICES: Record<string, { input: number; output: number; read: number }> = {
+  "claude-fable-5-2": { input: 8, output: 40, read: 0.2 },
+  "claude-opus-5-6": { input: 4, output: 20, read: 0.2 },
+  "claude-sonnet-5-6": { input: 2, output: 10, read: 0.1 },
   "claude-fable-5-1": { input: 10, output: 50, read: 0.25 },
   "claude-fable-5": { input: 10, output: 50, read: 1 },
   "claude-opus-5-5": { input: 4, output: 20, read: 0.2 },
@@ -21,12 +25,12 @@ const PRICES: Record<string, { input: number; output: number; read: number }> = 
   "claude-haiku-5-5": { input: 0.1, output: 0.5, read: 0.01 },
 }
 
-// A model newer than the list (Fable 5.2) costs as its family's newest here.
+// A model newer than the list costs as its family's newest here.
 export function priceOf(model: string) {
   const id = model.replace(/\[.*\]$/, "").replace(/-\d{8}$/, "")
   const family = /^claude-[a-z]+-/.exec(id)?.[0]
   const kin = family && Object.keys(PRICES).find(k => k.startsWith(family))
-  return PRICES[id] ?? (kin ? PRICES[kin] : undefined) ?? PRICES["claude-opus-5-5"]!
+  return PRICES[id] ?? (kin ? PRICES[kin] : undefined) ?? PRICES["claude-opus-5-6"]!
 }
 
 export type Usage = {

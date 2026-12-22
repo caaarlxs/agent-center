@@ -12,7 +12,8 @@ import { Anim } from "@/components/icons/animated"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { EffortSlider } from "./EffortSlider"
-import { EFFORTS, type Option, pill, useModels } from "./Settings"
+import { olderOnly } from "./models"
+import { EFFORTS, type Option, pill, useModels, useOlderModels } from "./Settings"
 
 const OPEN = { type: "spring", stiffness: 520, damping: 34, mass: 0.7 } as const
 const SWAP = { duration: 0.16, ease: [0.23, 1, 0.32, 1] } as const
@@ -23,7 +24,7 @@ type Props = {
   isEffortLocked?: boolean; isDisabled?: boolean; isWaiting?: boolean
   // What the slider says on hover: why it cannot move, or what moving it does.
   lockedTip?: string; effortTip?: string
-  onModel: (model: string) => void; onEffort?: (effort: string) => void
+  onModel: (model: string, isOlder: boolean) => void; onEffort?: (effort: string) => void
 }
 
 const labelOf = (list: readonly Option[], value: string | null | undefined) => list.find(([v]) => v === value)?.[1] ?? value ?? undefined
@@ -34,13 +35,17 @@ export function ModelEffort({ model, effort, title, defaults, isEffortLocked, is
   const step = EFFORTS.findIndex(([e]) => e === effort)
   const effortLabel = labelOf(EFFORTS, effort)
   const known = useModels()
-  const modelLabel = labelOf(known, model) ?? "Model"
-  // A model the list does not know (an older one) still shows, first.
-  const models = model && !known.some(([m]) => m === model) ? [[model, model] as Option, ...known] : known
+  const older = olderOnly(useOlderModels(), known)
+  const modelLabel = labelOf(known, model) ?? labelOf(older, model) ?? "Model"
+  // A model neither list knows (one picked long ago) still shows, first.
+  const models = model && ![...known, ...older].some(([m]) => m === model) ? [[model, model] as Option, ...known] : known
+  // The older ones fold away, open when the session uses one of them.
+  const isOlder = older.some(([m]) => m === model)
+  const [showOlder, setShowOlder] = useState(isOlder)
   const isDefault = !!defaults && defaults.model === model && defaults.effort === effort
   const slider = <EffortSlider step={step} labels={EFFORTS.map(([, l]) => l)} isLocked={isEffortLocked} onStep={i => onEffort?.(EFFORTS[i][0])} />
   return (
-    <Popover.Root open={isOpen} onOpenChange={o => (setOpen(o), o || setView("main"))}>
+    <Popover.Root open={isOpen} onOpenChange={o => (setOpen(o), o ? setShowOlder(isOlder) : setView("main"))}>
       <Popover.Trigger asChild disabled={isDisabled}>
         <button type="button" title={title}
           className={cn(pill, "group/pick min-w-0 cursor-pointer hover:bg-hover hover:text-text disabled:cursor-default disabled:opacity-55 aria-expanded:bg-hover aria-expanded:text-text")}>
@@ -59,7 +64,7 @@ export function ModelEffort({ model, effort, title, defaults, isEffortLocked, is
                 <div className="flex items-center justify-between text-text-muted">
                   <Gauge className="size-4" />
                   {defaults && (
-                    <button type="button" disabled={isDefault} onClick={() => (onModel(defaults.model), onEffort?.(defaults.effort))} title="Back to the defaults" aria-label="Back to the defaults"
+                    <button type="button" disabled={isDefault} onClick={() => (onModel(defaults.model, false), onEffort?.(defaults.effort))} title="Back to the defaults" aria-label="Back to the defaults"
                       className="inline-grid size-7 place-items-center rounded-md hover:bg-hover hover:text-text disabled:opacity-35 disabled:hover:bg-transparent">
                       <Anim.RotateCcw size={14} />
                     </button>
@@ -84,12 +89,26 @@ export function ModelEffort({ model, effort, title, defaults, isEffortLocked, is
                 </button>
                 <div role="radiogroup" aria-label="Model" className="flex flex-col">
                   {models.map(([v, label, hint]) => (
-                    <button key={v} type="button" role="radio" aria-checked={v === model} onClick={() => (v !== model && onModel(v), setView("main"))}
+                    <button key={v} type="button" role="radio" aria-checked={v === model} onClick={() => (v !== model && onModel(v, false), setView("main"))}
                       className={cn("flex items-center justify-between gap-3 rounded-md px-[9px] py-[7px] text-left hover:bg-hover", v === model && "bg-brand-soft hover:bg-brand-soft")}>
                       <span className="flex min-w-0 flex-col gap-px"><b className="text-[13px] font-semibold">{label}</b>{hint && <span className="text-[11.5px] text-text-muted">{hint}</span>}</span>
                       {v === model && <Check className="size-[13px] shrink-0 text-brand" />}
                     </button>
                   ))}
+                  {older.length > 0 && <>
+                    <div className="mx-[9px] my-1 border-t border-line" />
+                    <button type="button" aria-expanded={showOlder} onClick={() => setShowOlder(o => !o)}
+                      className="flex items-center justify-between rounded-md px-[9px] py-[6px] text-left text-xs font-semibold text-text-muted hover:bg-hover hover:text-text">
+                      Older models<ChevronRight className={cn("size-3.5 transition-transform duration-150 ease-(--ease-out)", showOlder && "rotate-90")} />
+                    </button>
+                    {showOlder && older.map(([v, label]) => (
+                      <button key={v} type="button" role="radio" aria-checked={v === model} onClick={() => (v !== model && onModel(v, true), setView("main"))}
+                        className={cn("flex items-center justify-between gap-3 rounded-md px-[9px] py-[6px] text-left hover:bg-hover", v === model && "bg-brand-soft hover:bg-brand-soft")}>
+                        <span className="text-[13px]">{label}</span>
+                        {v === model && <Check className="size-[13px] shrink-0 text-brand" />}
+                      </button>
+                    ))}
+                  </>}
                 </div>
               </motion.div>
             )}
