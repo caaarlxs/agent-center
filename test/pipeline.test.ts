@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { newestOf } from "../lib/models"
 import { isStuck, releasedUnits, retestOf, sessionOf, shippedWith, unitsNow, withUnits, testedIn, askPrompt, askRefusal, fixesNow, isAbout, testFix, unshipped, blocking, checkedByHand, checkedIn, isAdopted, toFixNow, MARK, answeredAfter, answersComment, argsFor, parseResult, pipelineKeyOf, stageToRun, unbuilt, withRun, withAnswers, earlierResults, closingOf, pipelineFile, questionsComment, snapshotOf, prodWarning, autoNext, linksFigma, impactRepos, checkIn, groupedResults, groupPrompt, laterItems, answersWhy, sessionToResume } from "../lib/pipeline"
 import { questionAbout } from "../lib/ask-about"
 
@@ -269,7 +270,7 @@ describe("argsFor", () => {
   })
   it("runs every stage clean (none of your settings, hooks or connectors) on its model and effort", () => {
     const args = argsFor("refine", "/data/pipeline")
-    expect(args).toEqual(expect.arrayContaining(["--setting-sources", "project,local", "--strict-mcp-config", "--model", "claude-opus-5-5", "--effort", "high"]))
+    expect(args).toEqual(expect.arrayContaining(["--setting-sources", "project,local", "--strict-mcp-config", "--model", newestOf("opus"), "--effort", "high"]))
     expect(argsFor("plan", "/data/pipeline")).toEqual(expect.arrayContaining(["--effort", "medium"]))
     expect(argsFor("build", "/data/pipeline")).toEqual(expect.arrayContaining(["--add-dir", "/data/pipeline/repos"]))
     expect(argsFor("review", "/data/pipeline")).not.toContain("--add-dir")

@@ -60,6 +60,7 @@ import { asResult, byPerson, canFix, drafts, findingIn, forAgent, keepFound, nex
 import { conflictsPrompt, parseResolved } from "./conflicts"
 import { canJudge, gatePrompt, parseAdvice } from "./gate"
 import { pendingComments } from "./github"
+import { newestOf } from "./models"
 import { chatPrompt, partIn, partPrompt, stepsForYou, stepsHash, type YourPart } from "./your-part"
 import { readdir } from "node:fs/promises"
 import { DEFAULT_CONFIG, tookUnit, advanceRelease, approveStep, releaseSteps, retryStep, rollbackSteps, skipStep, unskipStep, addressStep, relookStep, laterIn, itemOf, itemsOf, stopRelease, type DeployConfig, type OrderItem, type ManualCheck, manualStep, seenDone, type Ops, type Release, type ReleaseStep } from "./release"
@@ -182,10 +183,11 @@ export const AS_AGENT = `Trabajas sin una persona delante:
 // Each stage: its verb in the prompt, what its comments say, the label it
 // leaves when it is done (and the ones it takes off), its model and effort,
 // whether it writes in the repos, and what it asks the agent.
-type StageDef = { verb: string; title: string; done: string; label: string; unlabel: string[]; model: string; effort: string; writes: boolean; brief: (key: string, dir: string) => string }
+// model: the family; each run takes its newest model Claude Code knows (lib/models.ts).
+type StageDef = { verb: string; title: string; done: string; label: string; unlabel: string[]; model: "opus" | "sonnet"; effort: string; writes: boolean; brief: (key: string, dir: string) => string }
 const STAGE: Record<AgentStage, StageDef> = {
   refine: {
-    verb: "refinar", title: "Refinamiento", done: "refinado: listo para planificar", label: LABELS.ready, unlabel: [LABELS.planned, LABELS.built, LABELS.reviewed], model: "claude-opus-5-5", effort: "high", writes: false,
+    verb: "refinar", title: "Refinamiento", done: "refinado: listo para planificar", label: LABELS.ready, unlabel: [LABELS.planned, LABELS.built, LABELS.reviewed], model: "opus", effort: "high", writes: false,
     brief: (key, dir) => `Eres la etapa 1 del pipeline: refinar el ticket ${key}.
 
 1. Lee ${join(STAGES_DIR, "refine.md")} y ${join(STAGES_DIR, "environment.md")}, y síguelos.
@@ -194,7 +196,7 @@ const STAGE: Record<AgentStage, StageDef> = {
 4. Escribe al final ${join(dir, "refine.json")}: {"verdict": "ready" | "needs-info", "questions": [{"id": "Q1", "question": "...", "context": "...", "proposal": "..."}]}. Solo preguntas de PRODUCTO; las técnicas las decides tú.`,
   },
   plan: {
-    verb: "planificar", title: "Plan", done: "planificado: listo para construir", label: LABELS.planned, unlabel: [LABELS.ready, LABELS.built, LABELS.reviewed], model: "claude-opus-5-5", effort: "medium", writes: false,
+    verb: "planificar", title: "Plan", done: "planificado: listo para construir", label: LABELS.planned, unlabel: [LABELS.ready, LABELS.built, LABELS.reviewed], model: "opus", effort: "medium", writes: false,
     brief: (key, dir) => `Eres la etapa 2 del pipeline: planificar el ticket ${key}, ya refinado.
 
 1. Lee ${join(STAGES_DIR, "plan.md")} y ${join(STAGES_DIR, "environment.md")}, y síguelos. Si el ticket cambia datos que ya existen, lee también ${join(STAGES_DIR, "scripts.md")}.
@@ -203,7 +205,7 @@ const STAGE: Record<AgentStage, StageDef> = {
 4. Escribe al final ${join(dir, "plan.json")}: {"verdict": "ready" | "needs-info", "questions": [...], "units": [{"id": "U1", "repo": "...", "subtasks": ["PP-...", "PP-..."], "branch": "...", "title": "...", "dependsOn": []}], "checklist": [{"id": "C1", "text": "...", "unit": "U1"}], "scripts": [{"id": "S1", "unit": "U1", "title": "...", "command": "...", "when": "...", "envs": ["staging", "prod"]}], "release": [{"step": "manual", "text": "...", "why": "...", "how": ["...", "..."], "done": "...", "check": null, "envs": ["staging"]}, {"step": "unit", "id": "U1"}, {"step": "script", "id": "S1"}]}.`,
   },
   build: {
-    verb: "construir", title: "Construcción", done: "construido: PRs abiertas", label: LABELS.built, unlabel: [LABELS.ready, LABELS.planned, LABELS.reviewed], model: "claude-opus-5-5", effort: "high", writes: true,
+    verb: "construir", title: "Construcción", done: "construido: PRs abiertas", label: LABELS.built, unlabel: [LABELS.ready, LABELS.planned, LABELS.reviewed], model: "opus", effort: "high", writes: true,
     brief: (key, dir) => `Eres la etapa 3 del pipeline: construir el ticket ${key}, ya planificado.
 
 1. Lee ${join(STAGES_DIR, "build.md")} y ${join(STAGES_DIR, "environment.md")}, y síguelos. Si plan.json tiene \`scripts\`, lee también ${join(STAGES_DIR, "scripts.md")}.
@@ -214,7 +216,7 @@ const STAGE: Record<AgentStage, StageDef> = {
 5. Escribe el resumen en ${join(dir, "build.summary.md")} y al final ${join(dir, "build.json")}: {"verdict": "ready" | "needs-info", "questions": [...], "units": [{"id": "U1", "repo": "...", "title": "...", "branch": "...", "status": "done" | "failed", "pr": "https://github.com/..." | null}], "fixed": ["F1"]}. Todas las unidades, también las que no tocas.`,
   },
   review: {
-    verb: "revisar", title: "Revisión", done: "revisado", label: LABELS.reviewed, unlabel: [LABELS.ready, LABELS.planned, LABELS.built], model: "claude-opus-5-5", effort: "high", writes: false,
+    verb: "revisar", title: "Revisión", done: "revisado", label: LABELS.reviewed, unlabel: [LABELS.ready, LABELS.planned, LABELS.built], model: "opus", effort: "high", writes: false,
     brief: (key, dir) => `Eres la etapa 4 del pipeline: revisar las PRs del ticket ${key}, ya construido.
 
 1. Lee ${join(STAGES_DIR, "review.md")} y ${join(STAGES_DIR, "environment.md")}, y síguelos. Si plan.json tiene \`scripts\`, lee también ${join(STAGES_DIR, "scripts.md")}.
@@ -225,7 +227,7 @@ const STAGE: Record<AgentStage, StageDef> = {
 5. Escribe al final ${join(dir, "review.json")}: {"verdict": "ready" | "needs-info", "questions": [...], "findings": [{"id": "F1", "unit": "U1", "severity": "blocker" | "major" | "minor", "file": "ruta", "line": 12, "title": "...", "plain": "...", "detail": "...", "fix": "..."}]}.`,
   },
   test: {
-    verb: "probar", title: "Prueba en staging", done: "probado en staging", label: LABELS.tested, unlabel: [], model: "claude-opus-5-5", effort: "high", writes: false,
+    verb: "probar", title: "Prueba en staging", done: "probado en staging", label: LABELS.tested, unlabel: [], model: "opus", effort: "high", writes: false,
     brief: (key, dir) => `Eres la etapa de prueba del pipeline: probar el ticket ${key} en staging, ya desplegado.
 
 1. Lee ${join(STAGES_DIR, "test.md")} y ${join(STAGES_DIR, "environment.md")}, y síguelos.
@@ -237,7 +239,7 @@ const STAGE: Record<AgentStage, StageDef> = {
 5. Escribe al final ${join(dir, "test.json")}: {"verdict": "ready" | "needs-info", "questions": [...], "results": [{"id": "T1", "criterion": "...", "status": "pass" | "fail" | "untested", "summary": "...", "evidence": "...", "files": [{"path": "evidence/T1-desktop.png", "caption": "..."}]}]}. Guarda la evidencia de cada criterio en ${join(dir, "evidence")}.`,
   },
   smoke: {
-    verb: "comprobar", title: "Comprobación en prod", done: "comprobado en prod", label: LABELS.live, unlabel: [], model: "claude-opus-5-5", effort: "medium", writes: false,
+    verb: "comprobar", title: "Comprobación en prod", done: "comprobado en prod", label: LABELS.live, unlabel: [], model: "opus", effort: "medium", writes: false,
     brief: (key, dir) => `Eres la última etapa del pipeline: comprobar el ticket ${key} en prod, ya desplegado.
 
 1. Lee ${join(STAGES_DIR, "smoke.md")} y ${join(STAGES_DIR, "environment.md")}, y síguelos.
@@ -283,7 +285,7 @@ export const argsFor = (stage: AgentStage, root = ROOT, opts: { figma?: boolean 
   const s = STAGE[stage]
   const figma = !!opts.figma && FIGMA_STAGES.includes(stage)
   const allowed = [...(stage === "test" ? [FIXTURES] : ["refine", "plan", "build", "review"].includes(stage) ? FIXTURES_READ : []), ...(figma ? figmaTools(FIGMA_READ) : [])]
-  return ["--setting-sources", "project,local", "--strict-mcp-config", "--model", s.model, "--effort", s.effort, ...(s.writes ? ["--add-dir", join(root, "repos")] : []),
+  return ["--setting-sources", "project,local", "--strict-mcp-config", "--model", newestOf(s.model), "--effort", s.effort, ...(s.writes ? ["--add-dir", join(root, "repos")] : []),
     "--disallowedTools", ...deniedFor(stage, root), ...(figma ? figmaTools(FIGMA_WRITE) : []),
     ...(allowed.length ? ["--allowedTools", ...allowed] : []), ...(figma ? ["--mcp-config", join(root, "stages", "figma-mcp.json")] : [])]
 }
@@ -1001,7 +1003,7 @@ export async function explainFindings(key: string) {
   const dir = dirOf(key)
   const out = join(dir, "review.plain.json")
   await rm(out, { force: true })
-  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", "claude-sonnet-5-5", "--effort", "low",
+  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", newestOf("sonnet"), "--effort", "low",
     "--disallowedTools", ...NEVER, "Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr create:*)", "Bash(aws:*)", `Edit(/${join(ROOT, "repos")}/**)`, `Write(/${join(ROOT, "repos")}/**)`, "--", explainPrompt(key, dir, ids)]
   const proc = spawn(await claudeBinary(), args, { cwd: dir, env: claudeEnv({ AGENT_CENTER_LAUNCH: "1" }), stdio: "ignore" })
   proc.on("exit", () => void withPlain(key, out).finally(() => explaining.delete(key)))
@@ -1042,7 +1044,7 @@ export async function writeYourPart(key: string) {
   const dir = dirOf(key)
   const out = join(dir, "your-part.draft.json")
   await rm(out, { force: true })
-  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", "claude-opus-5-5", "--effort", "medium",
+  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", newestOf("opus"), "--effort", "medium",
     "--disallowedTools", ...NEVER, "Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr create:*)", "Bash(aws:*)", `Edit(/${join(ROOT, "repos")}/**)`, `Write(/${join(ROOT, "repos")}/**)`, "--", partPrompt(TAG, key, dir, steps, out, await myName().catch(() => null))]
   const proc = spawn(await claudeBinary(), args, { cwd: dir, env: claudeEnv({ AGENT_CENTER_LAUNCH: "1" }), stdio: "ignore" })
   const timer = setTimeout(() => proc.kill(), PART_MS)
@@ -1095,7 +1097,7 @@ export async function groupUntried(key: string) {
   const dir = dirOf(key)
   const out = join(dir, `${stage}.groups.json`)
   await rm(out, { force: true })
-  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", "claude-sonnet-5-5", "--effort", "low",
+  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", newestOf("sonnet"), "--effort", "low",
     "--disallowedTools", ...NEVER, "Bash", "Edit(/" + join(ROOT, "repos") + "/**)", "--", groupPrompt(key, dir, stage, ids, out)]
   const proc = spawn(await claudeBinary(), args, { cwd: dir, env: claudeEnv({ AGENT_CENTER_LAUNCH: "1" }), stdio: "ignore" })
   proc.on("exit", () => void withGroups(key, out).finally(() => grouping.delete(key)))
@@ -1572,7 +1574,7 @@ Contéstale en español, en lenguaje claro y en 150 palabras como máximo. Sin j
 }
 // The agent answers in the run's own session, forked (the run's stays as it was); a
 // follow-up goes on in that fork. It only reads: no edits, no scripts, no AWS.
-const askArgs = (stage: Stage) => ["--setting-sources", "project,local", "--strict-mcp-config", "--model", isRelease(stage) ? "claude-opus-5-5" : STAGE[stage].model, "--effort", "low",
+const askArgs = (stage: Stage) => ["--setting-sources", "project,local", "--strict-mcp-config", "--model", newestOf(isRelease(stage) ? "opus" : STAGE[stage].model), "--effort", "low",
   "--disallowedTools", ...NEVER, "Edit", "Write", "NotebookEdit", "Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr create:*)", "Bash(aws:*)", "Bash(python3 fixtures.py:*)", "Bash(rm:*)"]
 const ASK_MS = 5 * 60_000
 
@@ -1776,7 +1778,7 @@ async function judged(state: PipelineState, release: Release, config: DeployConf
 // The agent that looks at a step: clean like a stage, only reads, on its own process.
 async function spawnGate(dir: string, prompt: string, logPath: string): Promise<number> {
   const log = openSync(logPath, "a")
-  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", "claude-opus-5-5", "--effort", "low",
+  const args = ["-p", "--permission-mode", "auto", "--setting-sources", "project,local", "--strict-mcp-config", "--model", newestOf("opus"), "--effort", "low",
     "--disallowedTools", ...NEVER, "Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr create:*)", "Bash(aws:*)", `Edit(/${join(ROOT, "repos")}/**)`, `Write(/${join(ROOT, "repos")}/**)`, "--", prompt]
   const proc = spawn(await claudeBinary(), args, { cwd: dir, env: claudeEnv({ AGENT_CENTER_LAUNCH: "1" }), detached: true, stdio: ["ignore", log, log] })
   if (!proc.pid) throw new Error("Claude Code did not start")
