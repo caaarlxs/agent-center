@@ -10,6 +10,8 @@
 import { ChevronRight, Cloud, GitBranch, GitMerge, Laptop, Tag } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { get } from "@/lib/api"
+import { getKept, known } from "@/lib/kept"
+import { TAB_URL } from "@/features/session/tab-data"
 import type { Commit, FileDiff, RepoLog } from "@/lib/api-types"
 import { useNow } from "@/lib/now"
 import { cn } from "@/lib/utils"
@@ -182,10 +184,11 @@ function RepoGraph({ id, repo, isQuiet }: { id: string; repo: RepoLog; isQuiet: 
 }
 
 export function Commits({ id }: { id: string }) {
-  const [repos, setRepos] = useState<RepoLog[] | null>(null)
+  const url = TAB_URL.commits!(id)
+  const [repos, setRepos] = useState<RepoLog[] | null>(() => known<{ repos: RepoLog[] }>(url)?.repos ?? null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    const load = () => get<{ repos: RepoLog[] }>(`/api/sessions/${encodeURIComponent(id)}/commits`).then(r => (setRepos(r.repos), setError(null)), (err: Error) => setError(err.message))
+    const load = () => getKept<{ repos: RepoLog[] }>(url).then(r => (setRepos(r.repos), setError(null)), (err: Error) => setError(err.message))
     void load()
     const timer = setInterval(load, 30_000)
     return () => clearInterval(timer)

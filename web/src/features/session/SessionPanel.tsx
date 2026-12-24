@@ -18,6 +18,7 @@ import { type Tab, WORKSPACES, beside, openPreview, openSession, previews, showT
 import { openDialog } from "@/app/open-dialog"
 import { toggleWatch, watched } from "@/features/alerts/prefs"
 import { lazyView } from "@/lib/lazy-view"
+import { prefetchTab } from "./tab-data"
 import { CARD_COLORS, LATER, launch, rename, stopTurn, tintOf } from "./actions"
 import { isWide, toggleWide } from "./panel-width"
 import { STATE_LABEL, repoDot, repoText, stateOf, type StateKey } from "./state"
@@ -47,6 +48,9 @@ const TicketTab = lazyView(() => import("@/features/jira/TicketTab").then(m => m
 const DocBeside = lazyView(() => import("@/features/files/DocBeside").then(m => m.DocBeside))
 const Trace = lazyView(() => import("@/features/trace/Trace").then(m => m.Trace))
 const PRELOAD: Partial<Record<string, () => void>> = { changes: Changes.preload, code: CodeWorkspace.preload, files: Files.preload, prs: Prs.preload, tasks: Tasks.preload, commits: Commits.preload, trace: Trace.preload }
+// The tabs slow to answer the first time (they ask GitHub, or read git logs),
+// asked ahead when a session opens, so their first click finds them ready.
+const WARM: Tab[] = ["prs", "commits"]
 
 const TABS: { key: Tab; label: string; icon: ReactNode }[] = [
   { key: "chat", label: "Conversation", icon: <MessageSquare /> },
@@ -232,6 +236,7 @@ export function SessionPanel({ id, tab: asked, file }: { id: string; tab: Tab; f
   // as at its end and jump there.
   const [hasChat, setHasChat] = useState(tab === "chat")
   useEffect(() => void (tab === "chat" && setHasChat(true)), [tab])
+  useEffect(() => WARM.forEach(t => tabs.some(x => x.key === t) && prefetchTab(t, id)), [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const [hasCode, setHasCode] = useState(tab === "code")
   useEffect(() => void (tab === "code" && setHasCode(true)), [tab])
   // A file beside the panel: loaded the first time one opens, then kept, so it folds away.
@@ -289,7 +294,7 @@ export function SessionPanel({ id, tab: asked, file }: { id: string; tab: Tab; f
         </div>
       </header>
       <PanelTabs id={id} tab={tab} onPick={showTab} tabs={tabs.map(t => ({
-        ...t, onHover: PRELOAD[t.key],
+        ...t, onHover: () => (PRELOAD[t.key]?.(), prefetchTab(t.key, id)),
         count: (counts[t.key] ?? 0) > 0 && <span className="text-[11px] text-text-muted tabular-nums"><Num key={id} value={counts[t.key] ?? 0} /></span>,
       }))} />
       <div role="tabpanel" className="relative flex min-h-0 flex-1 flex-col">

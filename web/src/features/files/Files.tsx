@@ -12,6 +12,8 @@ import { DocPage } from "./DocPage"
 import { toast } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
 import { get, post, sessionFileUrl as at } from "@/lib/api"
+import { getKept, known } from "@/lib/kept"
+import { TAB_URL } from "@/features/session/tab-data"
 import { bytesText } from "@/lib/format"
 import { useMonaco, useMonacoTheme } from "@/lib/monaco"
 import { useNow } from "@/lib/now"
@@ -179,12 +181,13 @@ export function Viewer({ id, file, actions, isCompact = false }: { id: string; f
 export function Files({ id, file }: { id: string; file?: string }) {
   const now = useNow()
   const hasSideRoom = useSideRoom()
-  const [files, setFiles] = useState<Listed[] | null>(null)
-  const [chosen, setChosen] = useState<Listed | null>(null)
+  const url = TAB_URL.files!(id)
+  const [files, setFiles] = useState<Listed[] | null>(() => known<{ files: Listed[] }>(url)?.files ?? null)
+  const [chosen, setChosen] = useState<Listed | null>(() => files?.[0] ?? null)
   useEffect(() => {
     let alive = true
     const load = () =>
-      get<{ files: Listed[] }>(`/api/sessions/${encodeURIComponent(id)}/files`).then(r => {
+      getKept<{ files: Listed[] }>(url).then(r => {
         if (!alive) return
         setFiles(r.files)
         setChosen(c => (c && r.files.find(f => f.path === c.path)) ?? c ?? r.files[0] ?? null)

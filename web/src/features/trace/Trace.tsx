@@ -6,7 +6,8 @@
 // on a step shows what it ran. Asked again every few seconds while it runs.
 import { Bot, Clock, Hand, Sparkles, Wrench } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
-import { get } from "@/lib/api"
+import { getKept, known } from "@/lib/kept"
+import { TAB_URL } from "@/features/session/tab-data"
 import { useLive } from "@/lib/live"
 import { cn } from "@/lib/utils"
 import { clock } from "@/lib/format"
@@ -91,11 +92,12 @@ function Row({ span, totalMs, isSlowest }: { span: Span; totalMs: number; isSlow
 export function Trace({ id }: { id: string }) {
   const isWorking = useLive(l => l.snapshot?.cards.find(c => c.id === id)?.column === "working")
   const [at, setAt] = useState<number | null>(null) // null: the last turn
-  const [data, setData] = useState<{ turns: TurnSummary[]; turn: Turn | null } | null>(null)
+  type Data = { turns: TurnSummary[]; turn: Turn | null }
+  const [data, setData] = useState<Data | null>(() => known<Data>(TAB_URL.trace!(id)) ?? null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
-    const load = () => get<{ turns: TurnSummary[]; turn: Turn | null }>(`/api/sessions/${encodeURIComponent(id)}/trace${at ? `?at=${at}` : ""}`)
+    const load = () => getKept<Data>(`${TAB_URL.trace!(id)}${at ? `?at=${at}` : ""}`)
       .then(r => alive && (setData(r), setError(null)), (err: Error) => alive && setError(err.message))
     void load()
     const timer = isWorking && at === null ? setInterval(load, FOLLOW_MS) : undefined

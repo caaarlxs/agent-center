@@ -11,6 +11,8 @@ import { useEffect, useState } from "react"
 import { toast } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
 import { get, post } from "@/lib/api"
+import { getKept, known } from "@/lib/kept"
+import { TAB_URL } from "@/features/session/tab-data"
 import type { FileDiff, PrDetail } from "@/lib/api-types"
 import { useNow } from "@/lib/now"
 import { persistedStore } from "@/lib/store"
@@ -65,10 +67,11 @@ function CheckList({ checks }: { checks: PrDetail["checkList"] }) {
 // One line on top says where the PR stands; the rows below give each reason,
 // folded away when nothing is left to do.
 function ReadyToMerge({ pr, sessionId, onBlockers }: { pr: PrDetail; sessionId: string; onBlockers: (b: string[]) => void }) {
-  const [data, setData] = useState<Readiness | null>(null)
+  const readinessUrl = `/api/sessions/${encodeURIComponent(sessionId)}/readiness?url=${encodeURIComponent(pr.url)}`
+  const [data, setData] = useState<Readiness | null>(() => known<Readiness>(readinessUrl) ?? null)
   const [isOpen, setIsOpen] = useState<boolean | null>(null)
   const [isShowingChecks, setIsShowingChecks] = useState(false)
-  useEffect(() => void get<Readiness>(`/api/sessions/${encodeURIComponent(sessionId)}/readiness?url=${encodeURIComponent(pr.url)}`).then(setData, () => {}), [pr.url, pr.updatedAt])
+  useEffect(() => void getKept<Readiness>(readinessUrl).then(setData, () => {}), [pr.url, pr.updatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
   const rows: Row[] = readinessRows(pr, data)
   const blockers = rows.filter(r => r.tone === "bad").map(r => r.text)
   useEffect(() => onBlockers(blockers), [blockers.join("|")])
@@ -212,10 +215,11 @@ function PrItem({ pr, sessionId, onDone }: { pr: PrDetail; sessionId?: string; o
 }
 
 export function Prs({ id }: { id: string }) {
-  const [prs, setPrs] = useState<PrDetail[] | null>(null)
+  const url = TAB_URL.prs!(id)
+  const [prs, setPrs] = useState<PrDetail[] | null>(() => known<{ prs: PrDetail[] }>(url)?.prs ?? null)
   const [error, setError] = useState<string | null>(null)
   const [showOld, setShowOld] = useState(false)
-  const load = () => get<{ prs: PrDetail[] }>(`/api/sessions/${encodeURIComponent(id)}/prs`).then(r => (setPrs(r.prs), setError(null)), (err: Error) => setError(err.message))
+  const load = () => getKept<{ prs: PrDetail[] }>(url).then(r => (setPrs(r.prs), setError(null)), (err: Error) => setError(err.message))
   useEffect(() => {
     void load()
     const timer = setInterval(load, 30_000)

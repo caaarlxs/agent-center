@@ -11,6 +11,8 @@ import { toast } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { get } from "@/lib/api"
+import { getKept, known } from "@/lib/kept"
+import { TAB_URL } from "@/features/session/tab-data"
 import { persistedStore } from "@/lib/store"
 import type { Changes as ChangesData, FileDiff } from "@/lib/api-types"
 import { type Tokens, ensureMonacoLang, useShikiTheme, useTokens } from "@/lib/code-theme"
@@ -29,11 +31,12 @@ const changesView = persistedStore<"lines" | "side">("changesView", "lines")
 const changesTree = persistedStore("changesTree", true)
 
 function useChanges(id: string) {
-  const [data, setData] = useState<ChangesData | null>(null)
+  const url = TAB_URL.changes!(id)
+  const [data, setData] = useState<ChangesData | null>(() => known<ChangesData>(url) ?? null)
   const [error, setError] = useState<string | null>(null)
-  const last = useRef("")
+  const last = useRef(data ? JSON.stringify(data) : "")
   const read = () =>
-    get<ChangesData>(`/api/sessions/${encodeURIComponent(id)}/changes`).then(
+    getKept<ChangesData>(url).then(
       res => {
         setError(null)
         const text = JSON.stringify(res)

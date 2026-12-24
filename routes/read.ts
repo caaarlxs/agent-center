@@ -17,7 +17,7 @@ import { connections as sqlConnections, history as sqlHistory, savedQueries as s
 import { isUdid, screenOf, simulators, stream as simulatorStream } from "../lib/simulator"
 import { basename } from "node:path"
 import { status as bridgeStatus } from "../lib/bridge"
-import { changesOf, commitDiff } from "../lib/changes"
+import { changesKept, commitDiff } from "../lib/changes"
 import { sessionChanges, sessionVersions } from "../lib/session-changes"
 import { isContextPath, listContext, readContext } from "../lib/context"
 import { editorThemes } from "../lib/editor-theme"
@@ -205,7 +205,7 @@ async function sessionRead(id: string, what: string, url: URL) {
     // The repository's diff (its folder's), and what the session changed outside it.
     case "changes": {
       if (!group) return json({ error: "unknown session" }, 404)
-      const repo = await changesOf(group.lead.cwd)
+      const repo = await changesKept(group.lead.cwd)
       const own = await sessionChanges(group.ids, group.lead.cwd, repo?.root ?? null)
       if (repo) return json({ ...repo, files: [...repo.files, ...own] })
       if (own.length) return json({ root: group.lead.cwd, branch: null, base: null, files: own, truncated: false })

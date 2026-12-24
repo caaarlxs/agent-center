@@ -4,7 +4,9 @@
 import { Check } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "@/lib/notify"
-import { get, post } from "@/lib/api"
+import { post } from "@/lib/api"
+import { getKept, known } from "@/lib/kept"
+import { TAB_URL } from "@/features/session/tab-data"
 import { useLive } from "@/lib/live"
 import { undoable } from "@/lib/toast"
 import { cn } from "@/lib/utils"
@@ -13,10 +15,11 @@ import { doneIcon } from "@/components/icona/marks"
 type Task = { file: string; line: number; text: string; priority: "high" | "med" | "low" | null; due: string | null; project: string }
 
 export function Tasks({ id }: { id: string }) {
-  const [tasks, setTasks] = useState<Task[] | null>(null)
+  const url = TAB_URL.tasks!(id)
+  const [tasks, setTasks] = useState<Task[] | null>(() => known<{ tasks: Task[] }>(url)?.tasks ?? null)
   const [draft, setDraft] = useState("")
   const signal = useLive(l => l.snapshot)
-  const read = useCallback(() => get<{ tasks: Task[] }>(`/api/sessions/${encodeURIComponent(id)}/tasks`).then(r => setTasks(r.tasks), () => setTasks(t => t ?? [])), [id])
+  const read = useCallback(() => getKept<{ tasks: Task[] }>(url).then(r => setTasks(r.tasks), () => setTasks(t => t ?? [])), [url])
   useEffect(() => void read(), [read, signal])
   const close = async (t: Task) => {
     const task = { file: t.file, line: t.line, text: t.text }

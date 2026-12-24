@@ -8,7 +8,7 @@ import {
   ListTodo, ListTree, Lock, LogOut, Map as MapIcon, MessageCircleQuestion, MessageSquare, MessagesSquare, MousePointerClick, Move,
   Orbit, Palette, PanelLeft, PanelRight, PawPrint, Pencil, Play, Plus, RefreshCw, Reply, Rocket, Rows3, Scale, Search, Server,
   Settings, Shapes, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, SquareCheck, SquareTerminal, StickyNote,
-  Terminal, Ticket, TicketCheck, Timer, Trash2, Undo2, UserCheck, Users, WandSparkles, Workflow, Wrench,
+  Terminal, Ticket, TicketCheck, Timer, Trash2, Undo2, UserCheck, Users, WandSparkles, Workflow, Wrench, Zap,
 } from "lucide-react"
 
 export const ICONS: Record<string, LucideIcon | undefined> = {
@@ -92,4 +92,5 @@ export const ICONS: Record<string, LucideIcon | undefined> = {
   "wand-sparkles": WandSparkles,
   "workflow": Workflow,
   "wrench": Wrench,
+  "zap": Zap,
 }

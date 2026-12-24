@@ -112,6 +112,60 @@ export async function changesOf(cwd: string): Promise<Changes | null> {
   return { root, branch, base: base.name, files, truncated }
 }
 
+// The diff again only when the repository moved: its HEAD, the default
+// branch's tips (the base), what git status lists, and when and how big each
+// of those files is now (a file edited again keeps its status line). The
+// newest MAX_KEPT folders are kept; one read in flight per folder.
+const MAX_KEPT = 30
+const kept = new Map<string, { mark: string; changes: Changes | null }>()
+const reading = new Map<string, Promise<Changes | null>>()
+
+// The paths `git status --porcelain=v2 -z` lists: after 8 fields on a changed
+// line (1), 9 on a renamed one (2, its old path the next entry), 10 on an
+// unmerged one (u), 1 on an untracked or ignored one (? !).
+export function pathsOf(status: string) {
+  const out: string[] = []
+  const entries = status.split("\0")
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]
+    const skip = { "1": 8, "2": 9, u: 10, "?": 1, "!": 1 }[e[0] ?? ""]
+    if (skip === undefined) continue
+    out.push(e.split(" ").slice(skip).join(" "))
+    if (e[0] === "2") i++
+  }
+  return out
+}
+
+export async function markOf(cwd: string) {
+  const [status, tips] = await Promise.all([
+    git(cwd, ["status", "--porcelain=v2", "-z", "--untracked-files=all"], 10_000),
+    git(cwd, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"]),
+  ])
+  if (status === null) return null
+  const head = (await git(cwd, ["rev-parse", "HEAD"])) ?? ""
+  const root = (await git(cwd, ["rev-parse", "--show-toplevel"])) ?? cwd
+  const paths = pathsOf(status)
+  const stats = await Promise.all(paths.map(p => stat(join(root, p)).then(s => `${s.mtimeMs}:${s.size}`, () => "-")))
+  return [head, tips ?? "", status, stats.join(",")].join("\n")
+}
+
+export async function changesKept(cwd: string, read: (cwd: string) => Promise<Changes | null> = changesOf): Promise<Changes | null> {
+  const now = reading.get(cwd)
+  if (now) return now
+  const p = (async () => {
+    const mark = await markOf(cwd)
+    const last = kept.get(cwd)
+    if (mark !== null && last?.mark === mark) return last.changes
+    const changes = await read(cwd)
+    kept.delete(cwd)
+    if (mark !== null) kept.set(cwd, { mark, changes })
+    if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!)
+    return changes
+  })().finally(() => reading.delete(cwd))
+  reading.set(cwd, p)
+  return p
+}
+
 // One commit's own changes, as the Changes tab shows a diff; a merge's, against
 // the branch it was merged into.
 export async function commitDiff(root: string, hash: string): Promise<FileDiff[]> {
