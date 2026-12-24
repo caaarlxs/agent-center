@@ -156,3 +156,10 @@ test("a Jira ticket brings the next pack nearer, or now and then a pack at once,
   expect(s.nextAt).toBe(8 * H) // never past now
   expect(ticketBoost(s, "", 0, () => 0)).toBeNull()
 })
+
+test("pickNew: a pet the catalogue has twice, under another id, counts as one you have", () => {
+  const entry = (id: string, name: string) => ({ id, name, description: "", poster: "", kind: "", tags: [], likes: 0, views: 0, category: "", rarity: "common" as const })
+  const catalog = [entry("nezuko", "Nezuko"), entry("nezuko-red", "nezuko "), entry("lena", "Lena")]
+  expect(pickNew(catalog, "common", () => 0, new Set(["nezuko"]))!.id).toBe("lena")
+  expect(pickNew(catalog, "common", () => 0, new Set(), new Set(["nezuko-red"]))!.id).toBe("lena") // nor twice in one pack
+})

@@ -217,15 +217,20 @@ export function pickFrom(catalog: Entry[], rarity: Rarity, random: () => number,
   return null
 }
 
-// A pet of the catalogue you do not have yet (nor tried): of that rarity, or
-// the nearest that still has one, higher first; only when you have them all,
-// one again.
+// The catalogue holds some pets twice under two ids (nezuko and nezuko-red):
+// one name, one pet.
+const nameOf = (p: Pick<Entry, "name">) => p.name.toLowerCase().trim()
+
+// A pet of the catalogue you do not have yet (nor tried, nor one of the same
+// name): of that rarity, or the nearest that still has one, higher first;
+// only when you have them all, one again.
 export function pickNew(catalog: Entry[], rarity: Rarity, random: () => number, have: Set<string>, tried: Set<string> = new Set()) {
   const skip = new Set([...have, ...tried])
+  const names = new Set(catalog.filter(p => skip.has(p.id)).map(nameOf))
   const at = RARITIES.indexOf(rarity)
   const order = [at, ...RARITIES.map((_, r) => r).filter(r => r > at), ...RARITIES.map((_, r) => r).filter(r => r < at).reverse()]
   for (const r of order) {
-    const pool = catalog.filter(p => p.rarity === RARITIES[r] && !skip.has(p.id))
+    const pool = catalog.filter(p => p.rarity === RARITIES[r] && !skip.has(p.id) && !names.has(nameOf(p)))
     if (pool.length) return pool[Math.floor(random() * pool.length)]!
   }
   return pickFrom(catalog, rarity, random, tried)
@@ -269,7 +274,17 @@ export async function petsCatalog() {
   return (await communityCatalog()).map(({ id, name, poster, category, rarity }) => ({ id: `${COMMUNITY}${id}`, name, poster, category, rarity }))
 }
 
-export async function openPack() {
+// One pack at a time: two opened at once would both read the pets you have
+// before either kept its own, and could draw the same one (or a pack you
+// do not have).
+let opening: Promise<unknown> = Promise.resolve()
+export function openPack() {
+  const next = opening.then(openOne, openOne)
+  opening = next.catch(() => {})
+  return next
+}
+
+async function openOne() {
   const s = await load()
   if (s.packs < 1) return "No pack to open"
   const luck = Math.max(1, ...[s.active, s.buddy].map(p => (p ? levelOf(s.xp[p] ?? 0).level : 1))) // the pets out bring their luck, the higher
