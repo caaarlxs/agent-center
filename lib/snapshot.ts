@@ -166,10 +166,16 @@ async function cardOf(
   const hasTurnEnded = (lead.background_at ?? lead.updated_at) >= lead.updated_at - 1000 && bridge.busy !== true
   const shells = (lead.background ?? []).filter(t => t.type === "shell")
   const work = (lead.background ?? []).filter(t => t.type !== "monitor" && t.type !== "shell")
+  // A choice it asked on its screen only, answered there or from the board
+  // (Stay, Esc): the turn stops and no hook says so, but the mod sees the
+  // session idle well after the hook's last word: it waits for you.
+  const wasAnswered = lead.state === "permission" && bridge.busy === false && !bridge.permission && !bridge.question && (bridge.lastSeen ?? 0) > lead.updated_at + 3000
   const s: Session =
     lead.state === "permission" && lastActivity > lead.updated_at + 2000
       ? { ...lead, state: "working", ask: null, ask_kind: null }
-      : lead.state === "working" && lead.background?.length && !work.length && hasTurnEnded
+      : wasAnswered
+        ? { ...lead, state: "done", ask: null, ask_kind: null }
+        : lead.state === "working" && lead.background?.length && !work.length && hasTurnEnded
         ? { ...lead, state: "done", background: shells }
         : lead
   // The mod (v2) says outright whether a turn runs: idle while the hook

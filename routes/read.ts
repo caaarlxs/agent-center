@@ -50,6 +50,7 @@ import { readMessages, transcriptPath } from "../lib/transcript"
 import { isReady as voiceReady } from "../lib/transcribe"
 import { uploadedFile } from "../lib/uploads"
 import { wakeState } from "../lib/wake"
+import { screenAsk } from "../lib/terminal"
 
 // A session whose title holds every word comes first (its conversation may
 // mention them less than others that only talk about it), then the newest.
@@ -249,6 +250,9 @@ async function sessionRead(id: string, what: string, url: URL) {
       const at = Number(url.searchParams.get("at")) || undefined
       return json(await traceOf(group?.id ?? id, at))
     }
+    // A choice it asks on its screen only (lib/screen-ask.ts), or null.
+    case "screenask":
+      return json({ ask: await screenAsk(id) })
     // The message you would likely write next (lib/suggest.ts).
     case "suggest":
       return json({ text: await suggestionOf(group?.id ?? id) })

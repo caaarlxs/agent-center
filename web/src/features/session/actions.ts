@@ -1,6 +1,7 @@
 // What the page asks a session to do, through the board's API
 // (routes/session.ts). Each one throws ApiError with the server's reason.
-import { toast } from "@/lib/notify"
+import { toast, toastsOn } from "@/lib/notify"
+import { setupStatus } from "@/features/setup/status"
 import { post } from "@/lib/api"
 import { live } from "@/lib/live"
 import { addPending, dropPending } from "@/features/conversation/pending"
@@ -43,14 +44,19 @@ export const moveTo = (id: string, p: { x: number; y: number }) => post(at(id, "
 export type BoardAction = "pin" | "unpin" | "park" | "unpark" | "done" | "undone" | "archive" | "unarchive" | "seen" | "unseen" | "color" | "rename"
 export const act = (id: string, action: BoardAction, body: Record<string, unknown> = {}) => post(at(id, action), body)
 
-// Opens it in Claude desktop.
+// Opens it in Claude desktop, or (terminal mode) in Terminal or iTerm.
 const open = (id: string) => post(at(id, "open")).catch((err: Error) => toast(err.message || "Could not open the session"))
-// Opens the session in Claude desktop. One that runs in a terminal now asks
-// first: Claude desktop would start a second process on it, a copy that does
-// not see the terminal's turns (nor the terminal its).
+const WARN = "This session runs in a terminal: Claude desktop would open a separate copy, and what you write there does not reach the terminal. Open it anyway?"
+// Opens the session. In terminal mode the window joins the session's own
+// tmux, so it opens at once. In Claude desktop mode, one that runs in a
+// terminal asks first: the app would start a second process on it, a copy
+// that does not see the terminal's turns (nor the terminal its); with the
+// notes on screen off, the question is the browser's own.
 export function launch(id: string) {
   const card = live().snapshot?.cards.find(c => c.id === id)
+  if (setupStatus.get()?.sessions === "terminal") return open(id)
   if (!card?.bridge.inTerminal && !card?.bridge.isDoubled) return open(id)
+  if (toastsOn.get() !== "on") return void (window.confirm(WARN) && open(id))
   toast("This session runs in a terminal", {
     description: "Claude desktop would open a separate copy: what you write there does not reach the terminal. Close the terminal first, or write from here.",
     action: { label: "Open anyway", onClick: () => void open(id) },

@@ -190,6 +190,12 @@ export async function handleSession(id: string, action: string, body: Record<str
       } catch (err) {
         return json({ error: errorMessage(err) }, 409)
       }
+    // Picks an option of a choice it asks on its screen only ({ n, label }).
+    case "screenask": {
+      const res = await terminal.answerScreenAsk(id, Number(body.n), String(body.label ?? ""))
+      refreshSoon()
+      return res.ok ? json(res) : json({ error: res.error }, 409)
+    }
     // Allow or deny, on the board, the tool approval the client asks for.
     case "permit":
       try {

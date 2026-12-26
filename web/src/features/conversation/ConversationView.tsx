@@ -51,6 +51,7 @@ import { followsAfter, movesUp } from "./follow"
 import { Anim } from "@/components/icons/animated"
 import { useIsDots } from "@/lib/board-style"
 import { useClientName } from "@/lib/sessions-client"
+import { ScreenAskCard, useScreenAsk } from "./ScreenAsk"
 
 const linkBtn = "text-brand underline underline-offset-2"
 // The "?" disc before a question (.next-ask span).
@@ -736,6 +737,8 @@ export function ConversationView({ sessionId, card: session, bridge }: { session
     .map(q => ({ key: `${question!.id}-${q.question}`, kind: "question", text: q.question, options: q.options, isMulti: !!q.multiSelect, answer: null }))
   const permission = session?.askKind === "permission" ? (session.bridge?.permission ?? null) : null
   const choices = session?.column === "asking" && !waiting.length ? (session.choices ?? []) : []
+  // Asking with nothing the bridge handed over: the choice may be on its screen only.
+  const screen = useScreenAsk(sessionId, session?.column === "asking" && !question && !permission && !!session.bridge?.inTerminal)
   // Waiting for you with nothing to answer: the next step shows.
   const isIdle = isLoaded && !!session && (session.column === "review" || session.column === "pending") && !waiting.length && !question && !session.isLaunching
 
@@ -830,6 +833,7 @@ export function ConversationView({ sessionId, card: session, bridge }: { session
         {waiting.map(p => <PendingMessage key={p.id} p={p} sessionId={sessionId} bridge={bridge} isWorking={session?.column === "working"} />)}
         {live.map(q => <Question key={q.key} item={q} sessionId={sessionId} canAnswer picked={picks[q.text]} onPick={asked.onPick} />)}
         {permission && <PermissionCard key={permission.id} sessionId={sessionId} permission={permission} />}
+        {screen.ask && <ScreenAskCard sessionId={sessionId} ask={screen.ask} onAnswered={screen.clear} className={cn(card, "w-[min(520px,100%)] self-start")} disc={<Disc />} />}
         {session?.column === "working" && <TurnLine live={session.doing?.kind === "retrying" && stream.live ? { ...stream.live, doing: session.doing } : stream.live} />}
         <RunningNow sessionId={sessionId} />
         {hasNew && (

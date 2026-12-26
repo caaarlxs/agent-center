@@ -28,6 +28,7 @@ import { HOME, MODES, STATE_DIR, settings } from "./config"
 import { writeJsonAtomic } from "./files"
 import { claudeBinary, running } from "./launch"
 import { claudeEnv, exec } from "./proc"
+import { keysTo, screenAskOf } from "./screen-ask"
 
 const SOCKET = "agent-center"
 const PREFIX = "s-"
@@ -406,4 +407,28 @@ async function reap() {
 
 export function startReaping() {
   setInterval(() => void reap().catch(() => {}), REAP_EVERY_MS)
+}
+
+// ---------- A choice asked on the screen only ----------
+//
+// Claude Code asks some things on its screen alone (lib/screen-ask.ts): the
+// board reads them from the session's tmux and answers with the keys a hand
+// would press, once the screen still shows that option.
+
+/** The choice the session asks on its screen now, or null. */
+export async function screenAsk(id: string) {
+  if (!isId(id) || !(await isLive(id))) return null
+  return screenAskOf(await screenOf(id))
+}
+
+/** Picks option `n` (labelled `label`, so a screen that changed meanwhile is left alone). */
+export async function answerScreenAsk(id: string, n: number, label: string): Promise<Typed> {
+  const ask = await screenAsk(id)
+  if (!ask) return { ok: false, error: "It asks nothing on its screen now" }
+  if (!ask.options.some(o => o.n === n && o.label === label)) return { ok: false, error: "The question changed: look at it again" }
+  for (const key of keysTo(ask, n)) {
+    await keys(id, key)
+    await Bun.sleep(80)
+  }
+  return { ok: true }
 }
